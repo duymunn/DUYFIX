@@ -1,4 +1,4 @@
-# DUYFIX-PHONE: 1.8.1
+# DUYFIX-PHONE: 1.9
 # Windows / Office Retail phone activation with an existing licensed key.
 # The tool may install a user-supplied Retail key only with confirmation.
 # Windows Active uses the configured four-step phone activation workflow.
@@ -122,8 +122,8 @@ function Start-WindowsActivationServices {
     & net.exe start wuauserv
 }
 
-function Request-WindowsCID([string]$Iid) {
-    $activity = '3/4 - PITVN Confirmation ID'
+function Request-PhoneCID([string]$Iid) {
+    $activity = '3/4 - Confirmation ID'
     $apikey = $null
     $headers = $null
     $body = $null
@@ -138,8 +138,8 @@ function Request-WindowsCID([string]$Iid) {
         Write-Host '[ 25%] Da tao du lieu IID'
         Write-Progress -Id 3 -Activity $activity -Status '25% - Da tao du lieu IID' -PercentComplete 25
 
-        Write-Host '[ 50%] Dang cho PITVN phan hoi'
-        Write-Progress -Id 3 -Activity $activity -Status '50% - Dang cho PITVN phan hoi' -PercentComplete 50
+        Write-Host '[ 50%] Dang xu ly CID'
+        Write-Progress -Id 3 -Activity $activity -Status '50% - Dang xu ly CID' -PercentComplete 50
         $reply = Invoke-RestMethod -Uri $ApiUrl -Method Post -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 45 -ErrorAction Stop
 
         $cid = [string]$reply.cid
@@ -220,7 +220,7 @@ function Activate-WindowsRetail {
     $iid = Get-IidFromText $iidOutput
 
     # [3] PITVN IID -> CID
-    $cid = Request-WindowsCID -Iid $iid
+    $cid = Request-PhoneCID -Iid $iid
 
     # [4] slmgr.vbs /atp CID, then slmgr.vbs /ato
     & "$env:windir\System32\cscript.exe" //nologo "$env:windir\System32\slmgr.vbs" /atp $cid
@@ -236,20 +236,16 @@ function Activate-WindowsRetail {
 }
 
 function Get-OfficeScripts {
-    $roots = @($env:ProgramFiles, [Environment]::GetFolderPath('ProgramFilesX86'))
-    $suffixes = @(
-        'Microsoft Office\root\Office16\OSPP.VBS',
-        'Microsoft Office\Office16\OSPP.VBS',
-        'Microsoft Office\Office15\OSPP.VBS',
-        'Microsoft Office\Office14\OSPP.VBS'
-    )
+    # Equivalent to dir /s /b ...\Microsoft Office\ospp.vbs on both architectures.
+    # Search Program Files (x86) first, then Program Files.
+    $roots = @([Environment]::GetFolderPath('ProgramFilesX86'), $env:ProgramFiles)
     $found = @(
-        foreach ($root in $roots) {
+        foreach ($root in ($roots | Select-Object -Unique)) {
             if ([string]::IsNullOrWhiteSpace($root)) { continue }
-            foreach ($suffix in $suffixes) {
-                $path = Join-Path $root $suffix
-                if (Test-Path -LiteralPath $path -PathType Leaf) { $path }
-            }
+            $officeDir = Join-Path $root 'Microsoft Office'
+            if (-not (Test-Path -LiteralPath $officeDir -PathType Container)) { continue }
+            Get-ChildItem -LiteralPath $officeDir -Filter 'OSPP.VBS' -File -Recurse -ErrorAction SilentlyContinue |
+                ForEach-Object { $_.FullName }
         }
     )
     return @($found | Select-Object -Unique)
@@ -264,7 +260,9 @@ function Get-OfficeRecords([string]$Ospp) {
         $descMatch = [regex]::Match($section, '(?im)^[ \t]*LICENSE DESCRIPTION:[ \t]*(.+)$', 'IgnoreCase')
         $nameMatch = [regex]::Match($section, '(?im)^[ \t]*LICENSE NAME:[ \t]*(.+)$', 'IgnoreCase')
         $statusMatch = [regex]::Match($section, '(?im)^[ \t]*LICENSE STATUS:[ \t]*(.+)$', 'IgnoreCase')
+        $lastKeyMatch = [regex]::Match($section, '(?im)^[ \t]*Last 5 characters of installed product key:[ \t]*([A-Z0-9]{5})[ \t]*$', 'IgnoreCase')
         [pscustomobject]@{
+            LastFive = $lastKeyMatch.Groups[1].Value
             Sku = $skuMatch.Groups[1].Value
             Description = $descMatch.Groups[1].Value.Trim()
             Name = $nameMatch.Groups[1].Value.Trim()
@@ -275,51 +273,121 @@ function Get-OfficeRecords([string]$Ospp) {
 }
 
 function Activate-OfficeRetail {
-    Write-Host '=== OFFICE RETAIL - PHONE ACTIVATION ==='
+    Write-Host '=== ACTIVE OFFICE ==='
+    Write-Host '[1] FIND OSPP.VBS'
     $scripts = @(Get-OfficeScripts)
     if ($scripts.Count -eq 0) {
-        throw 'Khong co ospp.vbs. Microsoft 365 Apps dang thue bao khong ho tro.'
+        Write-Host 'OSPP.VBS not found under Microsoft Office folders.'
+        return
     }
-    $records = @(
-        foreach ($script in $scripts) { Get-OfficeRecords $script }
-    )
+
+    $records = @(foreach ($script in $scripts) { Get-OfficeRecords -Ospp $script })
     $retail = @($records | Where-Object {
-        $_.Description -match '(?i)RETAIL' -and $_.Description -notmatch '(?i)VOLUME|MAK|KMS'
+        $_.Description -match '(?i)RETAIL' -and
+        $_.Description -notmatch '(?i)VOLUME|MAK|KMS'
     } | Sort-Object Sku, Ospp -Unique)
-    if ($retail.Count -eq 0) { throw 'Khong co Office Retail su dung ospp.vbs.' }
+
+    # A newly installed Office might not have a Retail Product Key yet.
+    if ($retail.Count -eq 0) {
+        Write-Host 'No Office Retail product key is installed.'
+        $scriptToUse = $scripts[0]
+        if ($scripts.Count -gt 1) {
+            for ($i=0; $i -lt $scripts.Count; $i++) {
+                Write-Host ('{0}. {1}' -f ($i+1), $scripts[$i])
+            }
+            $selected = 0
+            $choice = Read-Host 'Select OSPP.VBS number (0 to cancel)'
+            if (-not [int]::TryParse($choice, [ref]$selected) -or $selected -lt 1 -or $selected -gt $scripts.Count) { return }
+            $scriptToUse = $scripts[$selected-1]
+        }
+
+        $secret = Read-Host 'Enter Office Retail product key (hidden)' -AsSecureString
+        if ($secret.Length -eq 0) { return }
+        $cred = [pscredential]::new('office', $secret)
+        $productKey = $cred.GetNetworkCredential().Password.Trim().ToUpperInvariant()
+        if ($productKey -notmatch '^[A-Z0-9]{5}(-[A-Z0-9]{5}){4}$') {
+            Write-Host 'Product Key format: XXXXX-XXXXX-XXXXX-XXXXX-XXXXX'
+            return
+        }
+        if ((Read-Host 'Install Office product key? Type INSTALL') -cne 'INSTALL') { return }
+        $lastFive = $productKey.Substring(24, 5)
+        try {
+            $result = Invoke-Cscript -Path $scriptToUse -Arguments @(('/inpkey:' + $productKey))
+            Write-Host (($result -replace [regex]::Escape($productKey), '[KEY REDACTED]').Trim())
+        } finally {
+            $productKey = $null
+            $cred = $null
+            $secret = $null
+        }
+        $records = @(Get-OfficeRecords -Ospp $scriptToUse)
+        $retail = @($records | Where-Object {
+            $_.Description -match '(?i)RETAIL' -and $_.Description -notmatch '(?i)VOLUME|MAK|KMS'
+        })
+        $matching = @($retail | Where-Object { $_.LastFive -eq $lastFive })
+        if ($matching.Count -eq 1) { $retail = $matching }
+    }
+
+    if ($retail.Count -eq 0) {
+        foreach ($script in $scripts) {
+            Write-Host (Invoke-Cscript -Path $script -Arguments @('/dstatus'))
+        }
+        return
+    }
 
     $pending = @($retail | Where-Object { $_.Status -notmatch '(?i)---LICENSED---' })
     if ($pending.Count -eq 0) {
-        Write-Host '[SKIP] Office Retail da kich hoat.'
+        Write-Host 'Office license status: LICENSED.'
         return
     }
+
     if ($pending.Count -gt 1) {
-        Write-Host 'Cac giay phep Office Retail chua kich hoat:'
+        Write-Host 'Select Office Retail license:'
         for ($i = 0; $i -lt $pending.Count; $i++) {
-            Write-Host ('{0}. {1}' -f ($i + 1), $pending[$i].Name)
+            Write-Host ('{0}. {1} - {2}' -f ($i+1), $pending[$i].Name, $pending[$i].LastFive)
         }
-        $selection = 0
-        $answer = Read-Host 'Chon so giay phep (0: huy)'
-        if (-not [int]::TryParse($answer, [ref]$selection) -or $selection -lt 1 -or $selection -gt $pending.Count) {
-            throw 'Da huy. Khong thay doi giay phep Office.'
-        }
-        $target = $pending[$selection - 1]
+        $selected = 0
+        $choice = Read-Host 'Select number (0 to cancel)'
+        if (-not [int]::TryParse($choice, [ref]$selected) -or $selected -lt 1 -or $selected -gt $pending.Count) { return }
+        $target = $pending[$selected-1]
     } else {
         $target = $pending[0]
     }
 
-    Write-Host ('Office: ' + $target.Name)
-    $iidText = Invoke-Cscript -Path $target.Ospp -Arguments @('/dinstid')
-    $iid = Get-IidFromText $iidText
-    Write-Host '[OK] Da lay IID.'
-    $cid = Get-ConfirmationId $iid
-    Confirm-Activation
-    [void](Invoke-Cscript -Path $target.Ospp -Arguments @(('/actcid:' + $cid)))
-    $statusNow = @(Get-OfficeRecords $target.Ospp | Where-Object { $_.Sku -eq $target.Sku -and $_.Status -match '(?i)---LICENSED---' })
-    if ($statusNow.Count -eq 0) {
-        throw 'Office chua bao trang thai LICENSED. Kiem tra Activation trong Office.'
+    $folder = Split-Path -Parent $target.Ospp
+    Write-Host ('OSPP.VBS directory: ' + $folder)
+    Push-Location -LiteralPath $folder
+    try {
+        # [2] cscript ospp.vbs /dinstid
+        Write-Host '[2] GET INSTALLATION ID'
+        $iidText = Invoke-Cscript -Path '.\OSPP.VBS' -Arguments @('/dinstid')
+        try {
+            $iid = Get-IidFromText $iidText
+        } catch {
+            Write-Host $iidText
+            throw
+        }
+        Write-Host 'Installation ID received.'
+
+        # [3] IID -> CID over HTTPS. Same API and masked stage progress as Windows.
+        $cid = Request-PhoneCID -Iid $iid
+
+        # [4] cscript ospp.vbs /actcid:CID & cscript ospp.vbs /act
+        Write-Host '[4] APPLY CID AND ACTIVATE OFFICE'
+        $cidResult = Invoke-Cscript -Path '.\OSPP.VBS' -Arguments @(('/actcid:' + $cid))
+        Write-Host $cidResult.Trim()
+        if ($cidResult -match '(?im)^\s*ERROR CODE:\s*0x(?!00000000)[0-9a-f]{8}') { return }
+
+        $activationResult = Invoke-Cscript -Path '.\OSPP.VBS' -Arguments @('/act')
+        Write-Host $activationResult.Trim()
+
+        $after = @(Get-OfficeRecords -Ospp $target.Ospp)
+        $current = @($after | Where-Object { $_.Sku -eq $target.Sku })
+        foreach ($license in $current) {
+            Write-Host ('Office license status: ' + $license.Status)
+        }
+    } finally {
+        Pop-Location
     }
-    Write-Host '[SUCCESS] Office da kich hoat.'
 }
 
 try {
