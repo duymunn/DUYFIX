@@ -1,4 +1,29 @@
-# DUYFIX v1.9 — Windows Active & Active Office
+# DUYFIX v1.9.1 — Active Office MAK / Retail detection fix
+
+## Fix Office Professional Plus 2021 license detection
+
+Previous v1.9 filtered only `RETAIL` entries from `ospp.vbs /dstatus`. As a result, a legitimate pre-installed `VOLUME_MAK` key on Office Professional Plus 2021 could be incorrectly described as missing, prompting needless key re-entry.
+
+Version 1.9.1:
+- Reads actual installed Office licenses with `ospp.vbs /dstatus`, including Retail and `VOLUME_MAK`.
+- Selects an unlicensed, phone-eligible Office license and shows its name, channel, status, and only the last five key characters.
+- Keeps `/dinstid` -> direct IID/CID request -> `/actcid:<CID>` -> `/act`.
+- If a phone-eligible license cannot be determined, prints the existing `ospp.vbs /dstatus` output rather than **claiming the product key is absent** or asking for another key.
+- Does not overwrite or remove an installed Office key.
+- Does not add KMS/MAK-unsupported workarounds; Microsoft documents MAK telephone activation for eligible volume license keys.
+- Windows Active unchanged; menu 6–7 remain paused.
+
+**Validation:** GitHub source and menu/launcher revisions verified. Activation has not been tested against this user's Office installation. The Office Activation Wizard screenshot alone cannot verify the installed channel or whether the IID and CID will be accepted.
+
+Run in elevated CMD:
+
+```cmd
+powershell -nop -c "iex (irm https://raw.githubusercontent.com/duymunn/DUYFIX/main/DuyFix.ps1)"
+```
+
+---
+
+# Previous version notes: v1.9
 
 ## Active Office (menu 2)
 
