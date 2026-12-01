@@ -1,4 +1,52 @@
-# DUYFIX v1.9.1 — Active Office MAK / Retail detection fix
+# DUYFIX v2.0 - Windows Repair / Office Repair
+
+## Chay bang CMD (Run as Administrator)
+
+```cmd
+powershell -nop -c "iex (irm https://raw.githubusercontent.com/duymunn/DUYFIX/main/DuyFix.ps1)"
+```
+
+## Menu v2.0
+
+1. **Windows Active** - giu nguyen.
+2. **Office Active** - doi ten tu "Active Office", luong IID/CID giu nguyen.
+3. **Windows Repair**
+   - 1. Tao lai token kich hoat Windows (*Rebuild Windows activation tokens*). Canh bao mat trang thai kich hoat; doi ten `%windir%\System32\spp\store\2.0\tokens.dat` thanh ban sao luu cung thu muc, khoi dong lai `sppsvc`, chay `slmgr.vbs /rilc`. Khong xoa key, khong tu khoi dong lai may.
+   - 2. Sua kho WMI (*Repair WMI repository*). Kiem tra `winmgmt /verifyrepository`; neu co loi va nguoi dung xac nhan, sao luu `winmgmt /backup` va thu `/salvagerepository`. Chi `/resetrepository` sau khi kiem tra van loi **va co xac nhan rieng**.
+4. **Office Repair**
+   - 1. **Sua Office** - Quick Repair (tai nguyen tren may) hoac Online Repair (co the tai lai tu Microsoft). Dung `OfficeClickToRun.exe scenario=Repair RepairType=QuickRepair/FullRepair` va giao dien Microsoft. Can dong Office truoc khi bat dau.
+   - 2. **Dat lai dich vu ban quyen SPP** - khoi dong lai `osppsvc` va `sppsvc` neu ton tai; khong tu xoa token/giay phep.
+   - 3. **Go Office** - sau khi xac nhan, tai ban Microsoft Get Help command-line moi nhat tu `https://aka.ms/SaRA_EnterpriseVersionFiles`, kiem tra chu ky so va chay `OfficeScrubScenario -OfficeVersion All`. Truoc do co xac nhan rieng de go Office product keys qua `ospp.vbs /unpkey:XXXXX`, sau khi Microsoft scrub tra ve thanh cong se go `Microsoft.Office.Desktop` (Store/Appx cho moi user + provisioned package). **Khong xoa bua bai registry keys**; co the go ca Visio/Project va can cai dat/active lai.
+5. Go Office - preview cu, chua thay doi.
+6. Go WPS - TAM DUNG.
+7. Go 360 - TAM DUNG.
+
+## Quan trong
+
+- **Windows/Office Repair va go Office la thao tac that, khong phai dry-run.** Chi dung khi co quyen quan tri may va co giay phep hop le; sao luu tai lieu, Product Key va diem phuc hoi truoc.
+- Reset WMI la thu thuat rui ro cao, chi dung khi da xac dinh repository hu hong. Khong dung cho loi WMI provider thong thuong.
+- Repair nhanh/truc tuyen phu thuoc vao ban Office da cai. Neu thieu Click-to-Run, cong cu mo Settings Installed Apps de su dung giao dien Microsoft.
+- OfficeScrubScenario la cong cu Microsoft va yeu cau ket noi Internet de tai xuong. Neu khong tai duoc hoac signature khong hop le, module se dung truoc khi xoa key. Luu y: Microsoft co the thay doi goi tai ve; GetHelpCmd.exe het han sau khoang 90 ngay nen phai tai ban moi.
+- **Khong dam bao Office da go 100%** tren moi ban, khong xoa tai lieu nguoi dung. Kiem tra lai danh sach ung dung va khoi dong lai khi Microsoft yeu cau.
+- Module moi: `DuyFix.Repair.ps1`, duoc main menu tai qua URL pin theo GitHub commit. `DuyFix.PhoneActivation.ps1` khong thay doi.
+- **Chua kiem thu tren may Windows/Office that**; da ra soat module va duong dan tu GitHub. Truoc khi chay tren may khach, thu tren may ao co snapshot.
+
+## Tham khao
+
+Microsoft:
+- https://learn.microsoft.com/en-us/windows-server/get-started/activation-rebuild-tokens-dat-file
+- https://learn.microsoft.com/en-us/windows/win32/wmisdk/winmgmt
+- https://support.microsoft.com/en-us/office/lifecycle/repair-an-office-application
+- https://learn.microsoft.com/en-us/troubleshoot/microsoft-365/admin/miscellaneous/get-help-office-uninstall
+- https://learn.microsoft.com/en-us/powershell/module/appx/remove-appxpackage
+
+Office Tool Plus: https://otp.landian.vip/en-us/ — danh sach tinh nang tham khao, khong su dung EXE cua ben thu ba. Link zip Felix Office Tool duoc cung cap chua kiem tra duoc noi dung thuc thi, khong duoc tich hop.
+
+---
+
+# Ghi chu cac phien ban truoc
+
+## Luu tru: DUYFIX v1.9.1
 
 ## Fix Office Professional Plus 2021 license detection
 
