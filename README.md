@@ -1,4 +1,11 @@
-# DUYFIX v1.8 — Windows Active
+# DUYFIX v1.8.1 — Windows Active
+
+## v1.8.1 - PITVN display
+
+Trong mục **1. Windows Active**, bước [3] hiển thị `API Key: ****` (chỉ che thông tin trong cửa sổ lệnh). Hiển thị tiến trình theo mốc `0%`, `25%`, `50%` (chờ PITVN trả lời) và `100%` (CID đã nhận và xác thực định dạng). Đây là **mốc bước xử lý**, không phải tỷ lệ thời gian/bytes hoàn thành trên máy chủ. Nếu yêu cầu lỗi hoặc hết thời gian, chương trình không in 100%.
+
+Module không in ra toàn bộ JSON trả về từ PITVN ở bước [3]; xử lý CID trong bộ nhớ. Khóa thật vẫn tồn tại trong mã nguồn công khai theo cấu hình hiện tại; việc che dấu sao không che khóa khỏi người xem GitHub.
+
 
 Mục **1. Windows Active** sử dụng quy trình kích hoạt Windows Retail qua điện thoại. Khi máy chưa cài Retail key, DUYFIX cho nhập và xác nhận cài key trước.
 
