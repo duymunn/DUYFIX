@@ -1,4 +1,23 @@
-# DUYFIX v1.8.1 — Windows Active
+# DUYFIX v1.9 — Windows Active & Active Office
+
+## Active Office (menu 2)
+
+- **Step 1:** Find `OSPP.VBS` under both `Program Files (x86)\Microsoft Office` and `Program Files\Microsoft Office`; change the current directory to the selected script's folder before running commands.
+- **Step 2:** Run `cscript ospp.vbs /dinstid` and parse the Installation ID.
+- **Step 3:** Send IID using the same configured direct CID API as Windows Active. In CMD, display `API Key: ****` and stage progress `0% → 25% → 50% → 100%`. No API URL or API response JSON is printed during a successful request.
+- **Step 4:** Run `cscript ospp.vbs /actcid:<CID>`, then `cscript ospp.vbs /act`. Read the final Office license state using `ospp.vbs /dstatus`.
+
+If no eligible Retail key is installed, DUYFIX prompts for a legitimately held Office key and asks before using `ospp.vbs /inpkey:`. If multiple unactivated Retail licenses are detected, it asks which license to process. No MAK/KMS or Microsoft 365 subscription activation flow is added.
+
+The original direct CID provider configuration remains in public source as requested by the repository owner. Masking API Key in CMD is **display-only**, not source-code obfuscation.
+
+Menu 1 Windows Active unchanged. Menu 6 and 7 remain paused. The supported commands depend on the installed Office edition and the OSPP tooling shipped with it.
+
+**Verification:** GitHub source has been statically checked; no Windows machine, live PITVN request, or real Office license was used to test this release.
+
+---
+
+# Previous version notes: v1.8.1
 
 ## v1.8.1 - PITVN display
 
