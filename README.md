@@ -1,4 +1,29 @@
-# DUYFIX v1.7 - Windows / Office Retail Phone Activation
+# DUYFIX v1.8 — Windows Active
+
+Mục **1. Windows Active** sử dụng quy trình kích hoạt Windows Retail qua điện thoại. Khi máy chưa cài Retail key, DUYFIX cho nhập và xác nhận cài key trước.
+
+Bốn bước khi thực hiện kích hoạt:
+
+1. `sc config Winmgmt start= demand` rồi `net start Winmgmt`; `sc config LicenseManager start= auto` rồi `net start LicenseManager`; `sc config wuauserv start= auto` rồi `net start wuauserv`. Các lệnh cấu hình thay đổi startup type của dịch vụ.
+2. `cscript %windir%\system32\slmgr.vbs /dti`; đọc `Installation ID` từ đầu ra.
+3. POST JSON `{"iid":"..."}` tới endpoint PITVN `https://tritran.pitvncommunity.com/api/cid`, gửi header `Authorization: Bearer <configured key>`, đọc `cid` từ phản hồi.
+4. Chạy `cscript slmgr.vbs /atp <cid>` rồi `cscript slmgr.vbs /ato`, đọc lại `LicenseStatus`.
+
+API Key PITVN được cấu hình trực tiếp trong **module Windows Active** theo yêu cầu của chủ repository. Repository này công khai; key trong commit có thể được truy cập qua lịch sử Git. Không sao chép key ra README hay log.
+
+Mục **2. Active Office** giữ nguyên quy trình hiện tại. Mục **6 và 7** tiếp tục tạm dừng, chọn vào chỉ hiện thông báo.
+
+Lệnh chạy CMD (Administrator):
+
+```cmd
+powershell -nop -c "iex (irm https://raw.githubusercontent.com/duymunn/DUYFIX/main/DuyFix.ps1)"
+```
+
+**Tình trạng kiểm thử:** Mã đã được cập nhật trên GitHub; chưa kiểm thử trong Windows thực tế với request PITVN và một IID hợp lệ. DUYFIX không thể bảo đảm Microsoft chấp nhận CID, chỉ hiển thị kết quả do Windows trả về.
+
+---
+
+# Archive: DUYFIX v1.7 notes
 
 ## PITVN API Key: secure configuration
 
