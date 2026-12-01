@@ -1,4 +1,4 @@
-# DUYFIX-PHONE: 1.9
+# DUYFIX-PHONE: 1.9.1
 # Windows / Office Retail phone activation with an existing licensed key.
 # The tool may install a user-supplied Retail key only with confirmation.
 # Windows Active uses the configured four-step phone activation workflow.
@@ -281,83 +281,62 @@ function Activate-OfficeRetail {
         return
     }
 
-    $records = @(foreach ($script in $scripts) { Get-OfficeRecords -Ospp $script })
-    $retail = @($records | Where-Object {
-        $_.Description -match '(?i)RETAIL' -and
-        $_.Description -notmatch '(?i)VOLUME|MAK|KMS'
+    # /dstatus lists installed product-key licenses. Do not assume Office
+    # Professional Plus 2021 is Retail: Office LTSC 2021 commonly uses MAK.
+    $records = @(
+        foreach ($script in $scripts) {
+            Get-OfficeRecords -Ospp $script
+        }
+    )
+
+    $candidates = @($records | Where-Object {
+        $_.Description -match '(?i)(RETAIL|VOLUME_MAK)' -and
+        $_.Description -notmatch '(?i)KMS' -and
+        $_.Name -notmatch '(?i)(Visio|Project)'
     } | Sort-Object Sku, Ospp -Unique)
 
-    # A newly installed Office might not have a Retail Product Key yet.
-    if ($retail.Count -eq 0) {
-        Write-Host 'No Office Retail product key is installed.'
-        $scriptToUse = $scripts[0]
-        if ($scripts.Count -gt 1) {
-            for ($i=0; $i -lt $scripts.Count; $i++) {
-                Write-Host ('{0}. {1}' -f ($i+1), $scripts[$i])
-            }
-            $selected = 0
-            $choice = Read-Host 'Select OSPP.VBS number (0 to cancel)'
-            if (-not [int]::TryParse($choice, [ref]$selected) -or $selected -lt 1 -or $selected -gt $scripts.Count) { return }
-            $scriptToUse = $scripts[$selected-1]
-        }
-
-        $secret = Read-Host 'Enter Office Retail product key (hidden)' -AsSecureString
-        if ($secret.Length -eq 0) { return }
-        $cred = [pscredential]::new('office', $secret)
-        $productKey = $cred.GetNetworkCredential().Password.Trim().ToUpperInvariant()
-        if ($productKey -notmatch '^[A-Z0-9]{5}(-[A-Z0-9]{5}){4}$') {
-            Write-Host 'Product Key format: XXXXX-XXXXX-XXXXX-XXXXX-XXXXX'
-            return
-        }
-        if ((Read-Host 'Install Office product key? Type INSTALL') -cne 'INSTALL') { return }
-        $lastFive = $productKey.Substring(24, 5)
-        try {
-            $result = Invoke-Cscript -Path $scriptToUse -Arguments @(('/inpkey:' + $productKey))
-            Write-Host (($result -replace [regex]::Escape($productKey), '[KEY REDACTED]').Trim())
-        } finally {
-            $productKey = $null
-            $cred = $null
-            $secret = $null
-        }
-        $records = @(Get-OfficeRecords -Ospp $scriptToUse)
-        $retail = @($records | Where-Object {
-            $_.Description -match '(?i)RETAIL' -and $_.Description -notmatch '(?i)VOLUME|MAK|KMS'
-        })
-        $matching = @($retail | Where-Object { $_.LastFive -eq $lastFive })
-        if ($matching.Count -eq 1) { $retail = $matching }
-    }
-
-    if ($retail.Count -eq 0) {
+    # A non-Retail channel is NOT evidence that the user has no key.
+    # Show the actual OSPP status instead of requesting a replacement key.
+    if ($candidates.Count -eq 0) {
+        Write-Host '[OFFICE LICENSE STATUS - FROM OSPP]'
         foreach ($script in $scripts) {
-            Write-Host (Invoke-Cscript -Path $script -Arguments @('/dstatus'))
+            $status = Invoke-Cscript -Path $script -Arguments @('/dstatus')
+            Write-Host $status.Trim()
         }
         return
     }
 
-    $pending = @($retail | Where-Object { $_.Status -notmatch '(?i)---LICENSED---' })
+    $pending = @($candidates | Where-Object { $_.Status -notmatch '(?i)---LICENSED---' })
     if ($pending.Count -eq 0) {
         Write-Host 'Office license status: LICENSED.'
         return
     }
 
     if ($pending.Count -gt 1) {
-        Write-Host 'Select Office Retail license:'
-        for ($i = 0; $i -lt $pending.Count; $i++) {
-            Write-Host ('{0}. {1} - {2}' -f ($i+1), $pending[$i].Name, $pending[$i].LastFive)
+        Write-Host 'Choose the installed Office license:'
+        for ($i=0; $i -lt $pending.Count; $i++) {
+            $item = $pending[$i]
+            Write-Host ('{0}. {1} | {2} | {3} | *****{4}' -f ($i+1), $item.Name, $item.Description, $item.Status, $item.LastFive)
         }
-        $selected = 0
-        $choice = Read-Host 'Select number (0 to cancel)'
-        if (-not [int]::TryParse($choice, [ref]$selected) -or $selected -lt 1 -or $selected -gt $pending.Count) { return }
-        $target = $pending[$selected-1]
+        $choice = Read-Host 'License number (0 to cancel)'
+        $number = 0
+        if (-not [int]::TryParse($choice, [ref]$number) -or $number -lt 1 -or $number -gt $pending.Count) { return }
+        $target = $pending[$number-1]
     } else {
         $target = $pending[0]
     }
 
+    Write-Host ('Office: ' + $target.Name)
+    Write-Host ('Channel: ' + $target.Description)
+    Write-Host ('Status: ' + $target.Status)
+    Write-Host ('Installed product key last 5: ' + $target.LastFive)
+
+    # [1] Work from the exact Office installation directory selected above.
     $folder = Split-Path -Parent $target.Ospp
     Write-Host ('OSPP.VBS directory: ' + $folder)
     Push-Location -LiteralPath $folder
     try {
-        # [2] cscript ospp.vbs /dinstid
+        # [2] Installation ID (IID) for the existing installed product key.
         Write-Host '[2] GET INSTALLATION ID'
         $iidText = Invoke-Cscript -Path '.\OSPP.VBS' -Arguments @('/dinstid')
         try {
@@ -368,10 +347,10 @@ function Activate-OfficeRetail {
         }
         Write-Host 'Installation ID received.'
 
-        # [3] IID -> CID over HTTPS. Same API and masked stage progress as Windows.
+        # [3] Direct API call with masked console display and milestone progress.
         $cid = Request-PhoneCID -Iid $iid
 
-        # [4] cscript ospp.vbs /actcid:CID & cscript ospp.vbs /act
+        # [4] Apply the returned Confirmation ID and activate installed Office.
         Write-Host '[4] APPLY CID AND ACTIVATE OFFICE'
         $cidResult = Invoke-Cscript -Path '.\OSPP.VBS' -Arguments @(('/actcid:' + $cid))
         Write-Host $cidResult.Trim()
@@ -380,8 +359,7 @@ function Activate-OfficeRetail {
         $activationResult = Invoke-Cscript -Path '.\OSPP.VBS' -Arguments @('/act')
         Write-Host $activationResult.Trim()
 
-        $after = @(Get-OfficeRecords -Ospp $target.Ospp)
-        $current = @($after | Where-Object { $_.Sku -eq $target.Sku })
+        $current = @(Get-OfficeRecords -Ospp $target.Ospp | Where-Object { $_.Sku -eq $target.Sku })
         foreach ($license in $current) {
             Write-Host ('Office license status: ' + $license.Status)
         }
