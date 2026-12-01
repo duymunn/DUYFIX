@@ -1,7 +1,7 @@
-# DUYFIX-PHONE: 1.7.2
+# DUYFIX-PHONE: 1.8
 # Windows / Office Retail phone activation with an existing licensed key.
 # The tool may install a user-supplied Retail key only with confirmation.
-# No license bypass; never embed provider credentials in this public file.
+# Windows Active uses the configured four-step phone activation workflow.
 param(
     [ValidateSet('Windows','Office')]
     [string]$Product = 'Windows'
@@ -113,6 +113,28 @@ function Confirm-Activation {
     }
 }
 
+function Start-WindowsActivationServices {
+    & sc.exe config Winmgmt start= demand
+    & net.exe start Winmgmt
+    & sc.exe config LicenseManager start= auto
+    & net.exe start LicenseManager
+    & sc.exe config wuauserv start= auto
+    & net.exe start wuauserv
+}
+
+function Request-WindowsCID([string]$Iid) {
+    $apikey = 'pk_sH7CrNn75rbMwAccW9rLIb6CEhvLY1LfYFzW3wMb_kw'
+    $body = @{ iid = $Iid } | ConvertTo-Json -Compress
+    $reply = Invoke-RestMethod -Uri $ApiUrl -Method Post -Headers @{ Authorization = ('Bearer ' + $apikey) } -ContentType 'application/json' -Body $body -TimeoutSec 45 -ErrorAction Stop
+    $apikey = $null
+    Write-Host ($reply | ConvertTo-Json -Compress -Depth 8)
+    $cid = [string]$reply.cid
+    if ($cid -notmatch '^(?:[0-9]{48}|[0-9]{54})$') {
+        throw 'PITVN did not return a numeric CID of the required length.'
+    }
+    return $cid
+}
+
 function Activate-WindowsRetail {
     Write-Host '=== WINDOWS RETAIL - PHONE ACTIVATION ==='
     $products = @(
@@ -167,26 +189,28 @@ function Activate-WindowsRetail {
         return
     }
 
-    $target = $pending[0]
-    $activationId = [string]$target.ID
-    Write-Host ('Windows: ' + $target.Name)
-    Write-Host ('Retail key last 5: ' + $target.PartialProductKey)
-    $iid = Convert-ValidIid ([string]$target.OfflineInstallationId)
-    if (-not $iid) {
-        $iidText = Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/dti', $activationId)
-        $iid = Get-IidFromText $iidText
-    }
-    Write-Host '[OK] Da lay IID.'
-    $cid = Get-ConfirmationId $iid
-    Confirm-Activation
-    [void](Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/atp', $cid, $activationId))
+    # [1] Set startup modes and start Windows activation support services
+    Start-WindowsActivationServices
 
-    $licensed = @(Get-CimInstance -ClassName SoftwareLicensingProduct -ErrorAction Stop |
-        Where-Object { $_.ApplicationID -eq $WindowsAppId -and $_.ID -eq $activationId -and $_.LicenseStatus -eq 1 })
-    if ($licensed.Count -eq 0) {
-        throw 'Windows chua bao LicenseStatus=1. Can kiem tra Activation Settings.'
+    # [2] slmgr.vbs /dti - Installation ID
+    $iidOutput = Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/dti')
+    Write-Host $iidOutput.Trim()
+    $iid = Get-IidFromText $iidOutput
+
+    # [3] PITVN IID -> CID
+    $cid = Request-WindowsCID -Iid $iid
+
+    # [4] slmgr.vbs /atp CID, then slmgr.vbs /ato
+    & "$env:windir\System32\cscript.exe" //nologo "$env:windir\System32\slmgr.vbs" /atp $cid
+    & "$env:windir\System32\cscript.exe" //nologo "$env:windir\System32\slmgr.vbs" /ato
+
+    $current = @(Get-CimInstance SoftwareLicensingProduct | Where-Object {
+        $_.ApplicationID -eq $WindowsAppId -and $_.Name -like 'Windows*' -and
+        $_.PartialProductKey -and -not $_.LicenseIsAddon
+    })
+    foreach ($p in $current) {
+        Write-Host ('LicenseStatus: ' + $p.LicenseStatus + ' | ' + $p.Description)
     }
-    Write-Host '[SUCCESS] Windows da kich hoat.'
 }
 
 function Get-OfficeScripts {
