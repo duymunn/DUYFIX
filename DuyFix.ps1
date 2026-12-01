@@ -1,4 +1,4 @@
-# DUYFIX-PS1: 1.9
+# DUYFIX-PS1: 1.9.1
 # Windows activation diagnostic and voluntary PITVN API connectivity/CID test.
 # --dry-run, --api-test, --cid-test and --self-test are read-only.
 # Menu items 1-2 can install product keys and activate licenses with approval.
@@ -268,9 +268,9 @@ function Show-OfficeLicenses {
 
 function Invoke-PhoneActivation([string]$Product) {
     # Load the reviewed module at a fixed commit, then invoke with explicit product.
-    $url = 'https://raw.githubusercontent.com/duymunn/DUYFIX/3a9f00310ac7d33391e4aada864577c32aec3eec/DuyFix.PhoneActivation.ps1'
+    $url = 'https://raw.githubusercontent.com/duymunn/DUYFIX/ded180814e50a5a4ae52ab816ae9db4dab335b6a/DuyFix.PhoneActivation.ps1'
     $source = (Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 30 -ErrorAction Stop).Content
-    if (-not $source.StartsWith('# DUYFIX-PHONE: 1.9')) {
+    if (-not $source.StartsWith('# DUYFIX-PHONE: 1.9.1')) {
         throw 'Phien ban PhoneActivation khong dung; dung lai.'
     }
     & ([scriptblock]::Create($source)) -Product $Product
@@ -280,7 +280,7 @@ function Show-MainMenu {
     while ($true) {
         Clear-Host
         Write-Host '=============================================='
-        Write-Host '                DUYFIX v1.9'
+        Write-Host '                DUYFIX v1.9.1'
         Write-Host '=============================================='
         Write-Host '1. Windows Active'
         Write-Host '2. Active Office'
