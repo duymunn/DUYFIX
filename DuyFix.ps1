@@ -1,7 +1,7 @@
-# DUYFIX-PS1: 1.9.1
+# DUYFIX-PS1: 2.0
 # Windows activation diagnostic and voluntary PITVN API connectivity/CID test.
 # --dry-run, --api-test, --cid-test and --self-test are read-only.
-# Menu items 1-2 can install product keys and activate licenses with approval.
+# Menu 1-2 handle licensed activation. Menu 3-4 run repair options with confirmation.
 param(
     [ValidateSet('--menu','--dry-run','--api-test','--cid-test','--self-test')]
     [string]$Mode = '--menu'
@@ -276,16 +276,26 @@ function Invoke-PhoneActivation([string]$Product) {
     & ([scriptblock]::Create($source)) -Product $Product
 }
 
+function Invoke-RepairModule([string]$Category) {
+    # Pin a reviewed repair module to avoid unexpectedly changing destructive actions.
+    $url = 'https://raw.githubusercontent.com/duymunn/DUYFIX/3eeee9cac9ee8631cdab2d241083207a896fb8f2/DuyFix.Repair.ps1'
+    $source = (Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 30 -ErrorAction Stop).Content
+    if (-not $source.StartsWith('# DUYFIX-REPAIR: 2.0')) {
+        throw 'Module Repair khong dung phien ban. Dung lai.'
+    }
+    & ([scriptblock]::Create($source)) -Category $Category
+}
+
 function Show-MainMenu {
     while ($true) {
         Clear-Host
         Write-Host '=============================================='
-        Write-Host '                DUYFIX v1.9.1'
+        Write-Host '                DUYFIX v2.0'
         Write-Host '=============================================='
         Write-Host '1. Windows Active'
-        Write-Host '2. Active Office'
-        Write-Host '3. Xóa key Windows, dọn công cụ crack'
-        Write-Host '4. Xóa key Office, dọn công cụ crack'
+        Write-Host '2. Office Active'
+        Write-Host '3. Windows Repair'
+        Write-Host '4. Office Repair'
         Write-Host '5. Gỡ Office (chọn bản giữ / bản xóa)'
         Write-Host '6. Gỡ WPS Office [TAM DUNG]'
         Write-Host '7. Gỡ phần mềm 360 [TAM DUNG]'
@@ -297,18 +307,8 @@ function Show-MainMenu {
         switch ($choice) {
             '1' { Invoke-PhoneActivation -Product 'Windows' }
             '2' { Invoke-PhoneActivation -Product 'Office' }
-            '3' {
-                Write-Host 'XÓA KEY WINDOWS / DỌN CRACK'
-                Show-Diagnostics -Products @(Get-WindowsProducts)
-                Write-Host ''
-                Write-Host '[PREVIEW] Xóa key có thể khiến Windows mất kích hoạt.'
-                Write-Host '[INFO] Chưa xóa key/tập tin nào. Không xóa hàng loạt task/service chưa xác minh.'
-            }
-            '4' {
-                Write-Host 'XÓA KEY OFFICE / DỌN CRACK'
-                Show-OfficeLicenses
-                Write-Host '[INFO] Chưa xóa key/tập tin nào. Cần xác định chính xác giấy phép.'
-            }
+            '3' { Invoke-RepairModule -Category 'Windows' }
+            '4' { Invoke-RepairModule -Category 'Office' }
             '5' {
                 Write-Host 'GỠ MICROSOFT OFFICE'
                 $apps = @(Show-Programs -Category 'Office')
@@ -343,7 +343,7 @@ function Show-MainMenu {
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     Write-Host '=========================================='
-    Write-Host '       DUYFIX v1.8'
+    Write-Host '       DUYFIX v2.0'
     Write-Host '=========================================='
     Write-Host ''
 
