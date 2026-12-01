@@ -1,4 +1,4 @@
-# DUYFIX-PHONE: 1.8
+# DUYFIX-PHONE: 1.8.1
 # Windows / Office Retail phone activation with an existing licensed key.
 # The tool may install a user-supplied Retail key only with confirmation.
 # Windows Active uses the configured four-step phone activation workflow.
@@ -123,16 +123,38 @@ function Start-WindowsActivationServices {
 }
 
 function Request-WindowsCID([string]$Iid) {
-    $apikey = 'pk_sH7CrNn75rbMwAccW9rLIb6CEhvLY1LfYFzW3wMb_kw'
-    $body = @{ iid = $Iid } | ConvertTo-Json -Compress
-    $reply = Invoke-RestMethod -Uri $ApiUrl -Method Post -Headers @{ Authorization = ('Bearer ' + $apikey) } -ContentType 'application/json' -Body $body -TimeoutSec 45 -ErrorAction Stop
+    $activity = '3/4 - PITVN Confirmation ID'
     $apikey = $null
-    Write-Host ($reply | ConvertTo-Json -Compress -Depth 8)
-    $cid = [string]$reply.cid
-    if ($cid -notmatch '^(?:[0-9]{48}|[0-9]{54})$') {
-        throw 'PITVN did not return a numeric CID of the required length.'
+    $headers = $null
+    $body = $null
+    Write-Host '[3] GET CONFIRMATION ID'
+    Write-Host 'API Key: ****'
+    Write-Host '[  0%] Chuan bi yeu cau'
+    Write-Progress -Id 3 -Activity $activity -Status '0% - Chuan bi yeu cau' -PercentComplete 0
+    try {
+    $apikey = 'pk_sH7CrNn75rbMwAccW9rLIb6CEhvLY1LfYFzW3wMb_kw'
+        $body = @{ iid = $Iid } | ConvertTo-Json -Compress
+        $headers = @{ Authorization = ('Bearer ' + $apikey) }
+        Write-Host '[ 25%] Da tao du lieu IID'
+        Write-Progress -Id 3 -Activity $activity -Status '25% - Da tao du lieu IID' -PercentComplete 25
+
+        Write-Host '[ 50%] Dang cho PITVN phan hoi'
+        Write-Progress -Id 3 -Activity $activity -Status '50% - Dang cho PITVN phan hoi' -PercentComplete 50
+        $reply = Invoke-RestMethod -Uri $ApiUrl -Method Post -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 45 -ErrorAction Stop
+
+        $cid = [string]$reply.cid
+        if ($cid -notmatch '^(?:[0-9]{48}|[0-9]{54})$') {
+            throw 'PITVN did not return a numeric CID of the required length.'
+        }
+        Write-Host '[100%] Da nhan va kiem tra CID'
+        Write-Progress -Id 3 -Activity $activity -Status '100% - Da nhan CID' -PercentComplete 100
+        return $cid
+    } finally {
+        $apikey = $null
+        $headers = $null
+        $body = $null
+        Write-Progress -Id 3 -Activity $activity -Completed
     }
-    return $cid
 }
 
 function Activate-WindowsRetail {
