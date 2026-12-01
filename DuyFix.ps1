@@ -1,6 +1,7 @@
-# DUYFIX-PS1: 1.8.1
+# DUYFIX-PS1: 1.9
 # Windows activation diagnostic and voluntary PITVN API connectivity/CID test.
-# All modes are non-mutating: no /ipk, /upk, /cpky, /ato, /atp or service changes.
+# --dry-run, --api-test, --cid-test and --self-test are read-only.
+# Menu items 1-2 can install product keys and activate licenses with approval.
 param(
     [ValidateSet('--menu','--dry-run','--api-test','--cid-test','--self-test')]
     [string]$Mode = '--menu'
@@ -267,9 +268,9 @@ function Show-OfficeLicenses {
 
 function Invoke-PhoneActivation([string]$Product) {
     # Load the reviewed module at a fixed commit, then invoke with explicit product.
-    $url = 'https://raw.githubusercontent.com/duymunn/DUYFIX/968a3d6697e49ebef0cc809cff067e81aad7ee18/DuyFix.PhoneActivation.ps1'
+    $url = 'https://raw.githubusercontent.com/duymunn/DUYFIX/3a9f00310ac7d33391e4aada864577c32aec3eec/DuyFix.PhoneActivation.ps1'
     $source = (Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 30 -ErrorAction Stop).Content
-    if (-not $source.StartsWith('# DUYFIX-PHONE: 1.8.1')) {
+    if (-not $source.StartsWith('# DUYFIX-PHONE: 1.9')) {
         throw 'Phien ban PhoneActivation khong dung; dung lai.'
     }
     & ([scriptblock]::Create($source)) -Product $Product
@@ -279,10 +280,10 @@ function Show-MainMenu {
     while ($true) {
         Clear-Host
         Write-Host '=============================================='
-        Write-Host '                DUYFIX v1.8.1'
+        Write-Host '                DUYFIX v1.9'
         Write-Host '=============================================='
         Write-Host '1. Windows Active'
-        Write-Host '2. Active Office (Retail - Phone)'
+        Write-Host '2. Active Office'
         Write-Host '3. Xóa key Windows, dọn công cụ crack'
         Write-Host '4. Xóa key Office, dọn công cụ crack'
         Write-Host '5. Gỡ Office (chọn bản giữ / bản xóa)'
@@ -375,6 +376,6 @@ try {
     exit 0
 } catch {
     Write-Host ('[ERROR] ' + $_.Exception.Message)
-    Write-Host '[DONE] No Windows activation changes.'
+    Write-Host '[DONE] Review the system output above for the activation result.'
     exit 3
 }
