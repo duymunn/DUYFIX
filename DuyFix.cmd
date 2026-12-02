@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
-title DUYFIX v2.0 - FILELESS POWERSHELL
+title DUYFIX v2.0.1 - FILELESS POWERSHELL
 
 set "MODE=%~1"
 if not defined MODE set "MODE=--menu"
@@ -16,5 +16,5 @@ exit /b 2
 rem Pin the script to an audited GitHub commit, rather than the moving main branch.
 rem The PowerShell source is loaded into memory; no .ps1 file is created.
 set "DUYFIX_MODE=%MODE%"
-powershell.exe -NoProfile -Command "$ErrorActionPreference='Stop'; try { $u='https://raw.githubusercontent.com/duymunn/DUYFIX/4e4abac8b0060900c51c60eb939f392ca9e6340f/DuyFix.ps1'; $s=(Invoke-WebRequest -UseBasicParsing -Uri $u -TimeoutSec 30).Content; if (-not $s.StartsWith('# DUYFIX-PS1: 2.0')) { throw 'Wrong DUYFIX PowerShell version' }; & ([scriptblock]::Create($s)) -Mode $env:DUYFIX_MODE } catch { Write-Host ('[ERROR] '+$_.Exception.Message); exit 13 }"
+powershell.exe -NoProfile -Command "$ErrorActionPreference='Stop'; try { $u='https://raw.githubusercontent.com/duymunn/DUYFIX/a7922df989a5b57e2f17294e020bb0eeb77ca5db/DuyFix.ps1'; $s=(Invoke-WebRequest -UseBasicParsing -Uri $u -TimeoutSec 30).Content; if (-not $s.StartsWith('# DUYFIX-PS1: 2.0.1')) { throw 'Wrong DUYFIX PowerShell version' }; & ([scriptblock]::Create($s)) -Mode $env:DUYFIX_MODE } catch { Write-Host ('[ERROR] '+$_.Exception.Message); exit 13 }"
 exit /b %ERRORLEVEL%
