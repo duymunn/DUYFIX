@@ -1,4 +1,26 @@
-# DUYFIX v2.0.1 — Office Active /dstatus CRLF parsing hotfix
+# DUYFIX v2.0.2 — Fix multiple Office Installation IDs
+
+## Reported issue and fix
+
+Office `ospp.vbs /dinstid` can print **more than one** Installation ID, e.g. for `Office21ProPlus2021MSDNR_Retail` and `Office21ProPlus2021R_Grace` on the same PC. Previous DUYFIX versions expected one generic line `Installation ID:` and stopped before requesting CID.
+
+**Fixed in DuyFix.PhoneActivation.ps1 1.9.3:** parse `Installation ID for: <Office license name>: <numeric IID>`, support digits wrapped onto another console line, then match the IID **only** to the exact `LICENSE NAME` chosen from `ospp.vbs /dstatus`. Do not select the first IID or combine two different IDs. If the target cannot be matched uniquely, stop before calling the CID provider and show the license names found.
+
+No product key is reinstalled or removed; Windows Active and Repair modules remain unchanged. Existing license statuses and license rights are determined by Office and Microsoft.
+
+## Run (CMD Administrator)
+
+```cmd
+powershell -nop -c "iex (irm https://raw.githubusercontent.com/duymunn/DUYFIX/main/DuyFix.ps1)"
+```
+
+Choose `2. Office Active`. The script will run `ospp.vbs /dinstid` and continue to CID retrieval only if it identifies the selected Office license's IID.
+
+**Testing:** Static source inspection and representative two-IID/wrapped-line parsing scenarios completed. Not yet tested on the user's Office PC or with a real licensing server response.
+
+---
+
+# Earlier release: v2.0.1
 
 ## Sửa lỗi đã có key Office 2021 nhưng DUYFIX không nhận diện được
 
