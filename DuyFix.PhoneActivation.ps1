@@ -1,4 +1,4 @@
-# DUYFIX-PHONE: 1.9.2
+# DUYFIX-PHONE: 1.9.3
 # Windows / Office Retail phone activation with an existing licensed key.
 # The tool may install a user-supplied Retail key only with confirmation.
 # Windows Active uses the configured four-step phone activation workflow.
@@ -47,6 +47,63 @@ function Get-IidFromText([string]$Text) {
         throw 'Không đọc được duy nhất một Installation ID. Vui lòng kiểm tra kích hoạt thủ công.'
     }
     return [string]$ids[0]
+}
+
+function Get-OfficeIidForLicense {
+    param(
+        [string]$Text,
+        [string]$LicenseName
+    )
+
+    # Office /dinstid may report several products:
+    # Installation ID for: Office 21, Example_Retail edition: 0123...
+    # Installation ID for: Office 21, Example_Grace edition: 4567...
+    # Match the license selected from /dstatus; never use the first IID by default.
+    $lines = @(($Text -replace '\r\n?', [string][char]10) -split '\n')
+    $entries = @()
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $m = [regex]::Match(
+            $lines[$i],
+            '^[ \t]*Installation[ \t]+ID[ \t]+for[ \t]*:[ \t]*(.+?)[ \t]*:[ \t]*([0-9][0-9 \-]*)[ \t]*$',
+            [Text.RegularExpressions.RegexOptions]::IgnoreCase
+        )
+        if (-not $m.Success) { continue }
+
+        $name = ($m.Groups[1].Value -replace '\s+', ' ').Trim()
+        $digits = $m.Groups[2].Value -replace '[^0-9]', ''
+
+        # Long IDs can wrap onto a following digit-only line.
+        while (($i + 1) -lt $lines.Count -and
+               $lines[$i + 1] -match '^[ \t]*[0-9][0-9 \-]*[ \t]*$') {
+            $digits += ($lines[$i + 1] -replace '[^0-9]', '')
+            $i++
+        }
+
+        if ($digits.Length -ge 45 -and $digits.Length -le 90) {
+            $entries += [pscustomobject]@{ Name = $name; Iid = $digits }
+        }
+    }
+
+    if ($entries.Count -eq 0) {
+        # Older Office versions may show the original single "Installation ID:" form.
+        return Get-IidFromText -Text $Text
+    }
+
+    $expected = ($LicenseName -replace '\s+', ' ').Trim()
+    $matching = @($entries | Where-Object { $_.Name -ieq $expected } |
+        Select-Object -ExpandProperty Iid -Unique)
+
+    if ($matching.Count -eq 1) {
+        return [string]$matching[0]
+    }
+
+    Write-Host ('Selected Office license: ' + $LicenseName)
+    Write-Host 'Office license names returned by /dinstid:'
+    foreach ($entry in $entries) {
+        Write-Host (' - ' + $entry.Name)
+    }
+    # This is a selection issue, not a Microsoft error code.
+    throw 'Cannot match exactly one Installation ID to the selected Office license.'
 }
 
 function Get-ConfirmationId([string]$Iid) {
@@ -343,7 +400,7 @@ function Activate-OfficeRetail {
         Write-Host '[2] GET INSTALLATION ID'
         $iidText = Invoke-Cscript -Path '.\OSPP.VBS' -Arguments @('/dinstid')
         try {
-            $iid = Get-IidFromText $iidText
+            $iid = Get-OfficeIidForLicense -Text $iidText -LicenseName $target.Name
         } catch {
             Write-Host $iidText
             throw
