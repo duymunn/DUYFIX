@@ -1,4 +1,4 @@
-# DUYFIX-PS1: 2.0
+# DUYFIX-PS1: 2.0.1
 # Windows activation diagnostic and voluntary PITVN API connectivity/CID test.
 # --dry-run, --api-test, --cid-test and --self-test are read-only.
 # Menu 1-2 handle licensed activation. Menu 3-4 run repair options with confirmation.
@@ -268,9 +268,9 @@ function Show-OfficeLicenses {
 
 function Invoke-PhoneActivation([string]$Product) {
     # Load the reviewed module at a fixed commit, then invoke with explicit product.
-    $url = 'https://raw.githubusercontent.com/duymunn/DUYFIX/ded180814e50a5a4ae52ab816ae9db4dab335b6a/DuyFix.PhoneActivation.ps1'
+    $url = 'https://raw.githubusercontent.com/duymunn/DUYFIX/53a694ea7f8115a47f749c3c53b5059ad758c9dd/DuyFix.PhoneActivation.ps1'
     $source = (Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 30 -ErrorAction Stop).Content
-    if (-not $source.StartsWith('# DUYFIX-PHONE: 1.9.1')) {
+    if (-not $source.StartsWith('# DUYFIX-PHONE: 1.9.2')) {
         throw 'Phien ban PhoneActivation khong dung; dung lai.'
     }
     & ([scriptblock]::Create($source)) -Product $Product
@@ -290,7 +290,7 @@ function Show-MainMenu {
     while ($true) {
         Clear-Host
         Write-Host '=============================================='
-        Write-Host '                DUYFIX v2.0'
+        Write-Host '                DUYFIX v2.0.1'
         Write-Host '=============================================='
         Write-Host '1. Windows Active'
         Write-Host '2. Office Active'
@@ -343,7 +343,7 @@ function Show-MainMenu {
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     Write-Host '=========================================='
-    Write-Host '       DUYFIX v2.0'
+    Write-Host '       DUYFIX v2.0.1'
     Write-Host '=========================================='
     Write-Host ''
 
