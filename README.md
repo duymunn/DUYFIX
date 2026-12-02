@@ -1,4 +1,16 @@
-# DUYFIX v2.0 - Windows Repair / Office Repair
+# DUYFIX v2.0.1 — Office Active /dstatus CRLF parsing hotfix
+
+## Sửa lỗi đã có key Office 2021 nhưng DUYFIX không nhận diện được
+
+- Trên Windows, `cscript.exe` thường trả kết quả theo dòng `CRLF` (`\r\n`). Regex `SKU ID` của bản cũ dùng ký tự `$` nhưng không xử lý ký tự `\r`, khiến DUYFIX đọc ra 0 giấy phép rồi chỉ in lại `/dstatus`.
+- Module v1.9.2 chuẩn hóa kết quả `/dstatus` về dòng `LF` trước khi phân tích; giữ nguyên bản ghi có `LICENSE NAME`, `LICENSE DESCRIPTION`, `LICENSE STATUS`, 5 ký tự cuối Product Key và SKU ID.
+- Ví dụ lỗi thực tế: `Office21ProPlus2021MSDNR_Retail edition`, `RETAIL channel`, `---OOB_GRACE---`, key đã cài. **Không yêu cầu người dùng nhập lại key.**
+- Chỉ sau khi đọc chính xác giấy phép hiện hữu, DUYFIX mới tiếp tục `/dinstid` → CID từ API → `/actcid` → `/act`.
+- Không thay đổi các tính năng Windows Active / Windows Repair / Office Repair, mục 6–7 vẫn tạm dừng.
+- Đã kiểm tra mã nguồn và các liên kết GitHub, **chưa kiểm thử thực tế trên máy của khách hàng**.
+
+---
+# Ghi chú DUYFIX v2.0
 
 ## Chay bang CMD (Run as Administrator)
 
