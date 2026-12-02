@@ -1,4 +1,4 @@
-# DUYFIX-PHONE: 1.9.1
+# DUYFIX-PHONE: 1.9.2
 # Windows / Office Retail phone activation with an existing licensed key.
 # The tool may install a user-supplied Retail key only with confirmation.
 # Windows Active uses the configured four-step phone activation workflow.
@@ -253,6 +253,9 @@ function Get-OfficeScripts {
 
 function Get-OfficeRecords([string]$Ospp) {
     $text = Invoke-Cscript -Path $Ospp -Arguments @('/dstatus')
+    # Windows cscript produces CRLF. Multiline $ in .NET matches before LF,
+    # not before CRLF; normalize so SKU IDs parse correctly.
+    $text = $text -replace '\r\n?', "`n"
     $sections = [regex]::Split($text, '(?im)(?=^[ \t]*SKU ID:)')
     foreach ($section in $sections) {
         $skuMatch = [regex]::Match($section, '(?im)^[ \t]*SKU ID:[ \t]*([0-9a-f-]{36})[ \t]*$', 'IgnoreCase')
