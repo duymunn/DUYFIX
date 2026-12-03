@@ -1,4 +1,4 @@
-# DUYFIX-PHONE: 1.9.4
+# DUYFIX-PHONE: 1.9.5
 # Windows / Office Retail phone activation with an existing licensed key.
 # The tool may install a user-supplied Retail key only with confirmation.
 # Windows Active uses the configured four-step phone activation workflow.
@@ -34,7 +34,9 @@ function Convert-ValidIid([string]$Value) {
 }
 
 function Get-IidFromText([string]$Text) {
-    $ids = @(
+    # Wrap the FINAL pipeline in @(...). Without this, one matching IID is
+    # returned as a scalar string, and indexing [0] selects just one digit.
+    $candidates = @(
         foreach ($line in ($Text -split '\r?\n')) {
             $m = [regex]::Match($line, '^[ \t]*Installation[ \t]+ID[ \t]*:[ \t]*([0-9][0-9 \-]*)[ \t]*$', 'IgnoreCase')
             if ($m.Success) {
@@ -42,11 +44,16 @@ function Get-IidFromText([string]$Text) {
                 if ($candidate) { $candidate }
             }
         }
-    ) | Select-Object -Unique
-    if (@($ids).Count -ne 1) {
+    )
+    $ids = @($candidates | Select-Object -Unique)
+    if ($ids.Count -ne 1) {
         throw 'Không đọc được duy nhất một Installation ID. Vui lòng kiểm tra kích hoạt thủ công.'
     }
-    return [string]$ids[0]
+    $iid = [string]$ids[0]
+    if ($iid -notmatch '^[0-9]{45,90}$') {
+        throw 'Installation ID khong hop le. Khong gui yeu cau CID.'
+    }
+    return $iid
 }
 
 function Get-OfficeIidForLicense {
@@ -221,6 +228,11 @@ function Get-CidServerMessage {
 }
 
 function Request-PhoneCID([string]$Iid) {
+    # Block truncated IIDs before any HTTP request; preserve leading zeros.
+    if ($Iid -notmatch '^[0-9]{45,90}$') {
+        Write-Host ('IID length: ' + $Iid.Length + ' digits')
+        throw 'Installation ID is invalid. No CID request was sent.'
+    }
     $activity = '3/4 - Confirmation ID'
     $apikey = $null
     $headers = $null
