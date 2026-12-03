@@ -1,4 +1,33 @@
-# DUYFIX v2.0.3 — Diagnose CID API HTTP 400
+# DUYFIX v2.0.4 — Fix Windows IID truncated to one digit
+
+## Confirmed root cause of Windows CID HTTP 400
+
+On Windows, `slmgr.vbs /dti` produced a full decimal Installation ID, but DUYFIX printed `IID length: 1 digits` and sent the API only the first character. The bug was in PowerShell array handling, not a verified PITVN service outage:
+
+```powershell
+# Old: Select-Object yields a scalar string when one item is present.
+$ids = @(...) | Select-Object -Unique
+$iid = [string]$ids[0]    # first character, NOT full Installation ID
+
+# New: wrap the final pipeline result to guarantee an array.
+$candidates = @( ... )
+$ids = @($candidates | Select-Object -Unique)
+$iid = [string]$ids[0]    # full Installation ID
+```
+
+The module also checks that the IID consists of 45–90 decimal digits **before any POST**. Invalid or truncated IIDs are blocked locally and will not be submitted to PITVN.
+
+**Office Active:** No functional changes in v2.0.4. Field tests previously reported two successful Office activations; no claim is made that Windows CID is now accepted until retested on a real machine. The previous HTTP error diagnosis logic is retained.
+
+Run from an elevated CMD:
+
+```cmd
+powershell -nop -c "iex (irm https://raw.githubusercontent.com/duymunn/DUYFIX/main/DuyFix.ps1)"
+```
+
+---
+
+# Previous release: DUYFIX v2.0.3
 
 ## Windows Active: HTTP 400 at [3] GET CONFIRMATION ID
 
