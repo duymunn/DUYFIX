@@ -1,4 +1,16 @@
-# DUYFIX v2.0.4 — Fix Windows IID truncated to one digit
+# DUYFIX v2.0.5 — Office Active: auto-select actual key, hide Grace SKU
+
+When `ospp.vbs /dstatus` reports both `Office21ProPlus2021MSDNR_Retail` and `Office21ProPlus2021R_Grace` on the same Office Professional Plus 2021 installation, these are **two license records**, not proof of two Office installations or any previous crack.
+
+**Fix:** Before offering Office license choices, exclude the `RETAIL(Grace)` / `_Grace` entry (and KMS, Visio, Project). Select only Office Retail/MAK records that contain an installed key's last five characters. If exactly one non-Grace, unactivated key remains, use it automatically; if several remain, show the interactive list. An installed Retail key may itself have status `OOB_GRACE` while unactivated, so do **not** filter on license status `OOB_GRACE`.
+
+This does not remove any Office key, Grace record, installer, application, or licensing data, and does not change the existing `/dinstid` → PITVN → `/actcid` → `/act` workflow. Windows Active/Repair modules remain unchanged; menu 6 and 7 remain paused.
+
+**Validation:** Checked GitHub source and simulated both the dual-record case and multiple real non-Grace licenses. Not yet verified on a new customer PC. A license's channel label and successful activation do not independently establish the user's legal licensing entitlement.
+
+---
+
+# Previous release: DUYFIX v2.0.4
 
 ## Confirmed root cause of Windows CID HTTP 400
 
