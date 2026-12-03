@@ -1,4 +1,29 @@
-# DUYFIX v2.0.2 — Fix multiple Office Installation IDs
+# DUYFIX v2.0.3 — Diagnose CID API HTTP 400
+
+## Windows Active: HTTP 400 at [3] GET CONFIRMATION ID
+
+Field report: Windows services were started and `slmgr.vbs /dti` produced an Installation ID. The subsequent HTTPS CID request was rejected with `HTTP 400 Bad Request`. This HTTP response is **not** a Windows `slmgr.vbs` error and does not establish that the Product Key is invalid. `/atp` and `/ato` were not run.
+
+Module `DuyFix.PhoneActivation.ps1` **v1.9.4** now:
+- Shows IID length (not the full IID) before the HTTP request;
+- Displays HTTP status and any readable error `message`, `detail`, `error_description`, or `error` field provided by the server;
+- Redacts API tokens, long IID digit strings, and URLs from server diagnostics;
+- Never guesses what caused the HTTP 400, alters the IID, or automatically retries failed CID requests;
+- Leaves the successful CID request, Office license selection and activation flows unchanged.
+
+If the server does not return an accessible error detail, the program reports that honestly. Diagnose API behavior against its actual documented contract and response; do not infer a license issue from HTTP 400 alone.
+
+Field verification: **Office Active was reported successful on two separate PCs**. Windows CID request on the reported PC was rejected; the detailed server error has not yet been obtained. This update was verified by source inspection and GitHub file reads, not by a live PITVN request.
+
+Run from elevated CMD:
+
+```cmd
+powershell -nop -c "iex (irm https://raw.githubusercontent.com/duymunn/DUYFIX/main/DuyFix.ps1)"
+```
+
+---
+
+# Earlier release: DUYFIX v2.0.2
 
 ## Reported issue and fix
 
