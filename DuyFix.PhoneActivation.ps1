@@ -1,4 +1,4 @@
-# DUYFIX-PHONE: 1.9.5
+# DUYFIX-PHONE: 1.9.6
 # Windows / Office Retail phone activation with an existing licensed key.
 # The tool may install a user-supplied Retail key only with confirmation.
 # Windows Active uses the configured four-step phone activation workflow.
@@ -436,10 +436,15 @@ function Activate-OfficeRetail {
         }
     )
 
+    # Office may register a separate Retail(Grace) SKU alongside the
+    # installed Retail/MAK product key. That is NOT a second Office install.
+    # Ignore Grace and other non-target products when choosing an IID.
+    # Keep OOB_GRACE as a valid *status* for an installed Retail key.
     $candidates = @($records | Where-Object {
         $_.Description -match '(?i)(RETAIL|VOLUME_MAK)' -and
-        $_.Description -notmatch '(?i)KMS' -and
-        $_.Name -notmatch '(?i)(Visio|Project)'
+        $_.Description -notmatch '(?i)(KMS|GRACE)' -and
+        $_.Name -notmatch '(?i)(Visio|Project|_Grace)' -and
+        $_.LastFive -match '^[A-Z0-9]{5}$'
     } | Sort-Object Sku, Ospp -Unique)
 
     # A non-Retail channel is NOT evidence that the user has no key.
@@ -471,6 +476,7 @@ function Activate-OfficeRetail {
         $target = $pending[$number-1]
     } else {
         $target = $pending[0]
+        Write-Host '[AUTO] Selected installed Office product key (non-Grace).'
     }
 
     Write-Host ('Office: ' + $target.Name)
