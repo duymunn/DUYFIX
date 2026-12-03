@@ -1,4 +1,4 @@
-# DUYFIX-PHONE: 1.9.3
+# DUYFIX-PHONE: 1.9.4
 # Windows / Office Retail phone activation with an existing licensed key.
 # The tool may install a user-supplied Retail key only with confirmation.
 # Windows Active uses the configured four-step phone activation workflow.
@@ -179,6 +179,47 @@ function Start-WindowsActivationServices {
     & net.exe start wuauserv
 }
 
+function Get-CidServerMessage {
+    param([string]$ResponseText, [string]$Iid, [string]$Token)
+
+    if ([string]::IsNullOrWhiteSpace($ResponseText)) { return $null }
+    $message = $null
+    try {
+        $parsed = ConvertFrom-Json -InputObject $ResponseText -ErrorAction Stop
+        foreach ($name in @('message','detail','error_description','error','reason','title')) {
+            if ($null -eq $parsed -or $null -eq $parsed.PSObject) { continue }
+            $field = $parsed.PSObject.Properties[$name]
+            if ($null -eq $field -or $null -eq $field.Value) { continue }
+            if ($field.Value -is [string] -and $field.Value.Trim()) {
+                $message = [string]$field.Value
+                break
+            }
+            $subMessage = $field.Value.PSObject.Properties['message']
+            if ($null -ne $subMessage -and $subMessage.Value -is [string] -and $subMessage.Value.Trim()) {
+                $message = [string]$subMessage.Value
+                break
+            }
+        }
+    } catch {
+        # Non-JSON responses are common for gateways.
+    }
+
+    if (-not $message) {
+        $plain = $ResponseText.Trim()
+        if ($plain -match '^[^<{][^\r\n]{1,300}$') { $message = $plain }
+    }
+    if (-not $message) { return $null }
+
+    if ($Token) { $message = $message.Replace($Token, '[REDACTED]') }
+    if ($Iid) { $message = $message.Replace($Iid, '[IID]') }
+    $message = $message -replace '(?i)pk_[A-Za-z0-9_-]+', '[REDACTED]'
+    $message = $message -replace '(?i)https?://[^\s"<>]+', '[URL]'
+    $message = $message -replace '(?<!\d)[0-9]{45,90}(?!\d)', '[IID]'
+    $message = $message -replace '[\x00-\x1F]+', ' '
+    if ($message.Length -gt 250) { $message = $message.Substring(0,250) }
+    return $message.Trim()
+}
+
 function Request-PhoneCID([string]$Iid) {
     $activity = '3/4 - Confirmation ID'
     $apikey = $null
@@ -197,7 +238,41 @@ function Request-PhoneCID([string]$Iid) {
 
         Write-Host '[ 50%] Dang xu ly CID'
         Write-Progress -Id 3 -Activity $activity -Status '50% - Dang xu ly CID' -PercentComplete 50
-        $reply = Invoke-RestMethod -Uri $ApiUrl -Method Post -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 45 -ErrorAction Stop
+        Write-Host ('IID length: ' + $Iid.Length + ' digits')
+        try {
+            $reply = Invoke-RestMethod -Uri $ApiUrl -Method Post -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 45 -ErrorAction Stop
+        } catch {
+            $failure = $_
+            $code = $null
+            $reason = $null
+            $rawBody = $null
+            if ($null -ne $failure.Exception.Response) {
+                $webResponse = $failure.Exception.Response
+                try {
+                    $code = [int]$webResponse.StatusCode
+                    $reason = [string]$webResponse.StatusDescription
+                    $stream = $webResponse.GetResponseStream()
+                    if ($null -ne $stream) {
+                        $reader = New-Object System.IO.StreamReader($stream)
+                        try { $rawBody = $reader.ReadToEnd() }
+                        finally { $reader.Dispose() }
+                    }
+                } catch {
+                    # Diagnostic parsing must not hide the original HTTP failure.
+                }
+            }
+            if ($null -ne $code) {
+                Write-Host ('[HTTP] ' + $code + ' ' + $reason)
+                $serverMessage = Get-CidServerMessage -ResponseText $rawBody -Iid $Iid -Token $apikey
+                if ($serverMessage) {
+                    Write-Host ('[SERVER RESPONSE] ' + $serverMessage)
+                } else {
+                    Write-Host '[SERVER RESPONSE] No readable error detail returned.'
+                }
+            }
+            # No retries or modification of the Windows Installation ID.
+            throw $failure
+        }
 
         $cid = [string]$reply.cid
         if ($cid -notmatch '^(?:[0-9]{48}|[0-9]{54})$') {
