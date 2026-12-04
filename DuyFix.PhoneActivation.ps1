@@ -1,4 +1,4 @@
-# DUYFIX-PHONE: 2.2
+# DUYFIX-PHONE: 2.2.1
 # Windows / Office Retail phone activation with an existing licensed key.
 # The tool may install a user-supplied Retail key only with confirmation.
 # Windows Active uses the configured four-step phone activation workflow.
@@ -343,7 +343,7 @@ function Activate-WindowsRetail {
     Write-ActivationStage -Step 1 -Total 5 -Message 'Dang kiem tra giay phep Windows'
     $products = @(Get-WindowsActivationProducts)
     if (@($products | Where-Object { $_.LicenseStatus -eq 1 }).Count -gt 0) {
-        Write-Host ('[OK] Windows da kich hoat. Key *****' + ($products | Where-Object { $_.LicenseStatus -eq 1 } | Select-Object -First 1).PartialProductKey) -ForegroundColor Green
+        Write-Host ('[OK] Windows da kich hoat | Key : ' + ($products | Where-Object { $_.LicenseStatus -eq 1 } | Select-Object -First 1).PartialProductKey) -ForegroundColor Green
         return
     }
 
@@ -387,14 +387,14 @@ function Activate-WindowsRetail {
         return
     }
 
-    Write-Host ('[OK] Windows Retail | Key *****' + $pending[0].PartialProductKey)
+    Write-Host ('[OK] Windows Retail | Key : ' + $pending[0].PartialProductKey)
     Write-ActivationStage -Step 2 -Total 5 -Message 'Dang chuan bi dich vu'
     Start-WindowsActivationServices
 
     Write-ActivationStage -Step 3 -Total 5 -Message 'Dang lay Installation ID'
     $iidOutput = Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/dti')
     $iid = Get-IidFromText $iidOutput
-    Write-Host ('[OK] IID: ' + $iid.Length + ' chu so')
+    Write-Host ('[OK] IID: ' + $iid)
 
     # [3] PITVN IID -> CID
     $cid = Request-PhoneCID -Iid $iid -Step 4 -Total 5
