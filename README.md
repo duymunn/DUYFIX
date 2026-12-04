@@ -1,4 +1,43 @@
-# DUYFIX v2.0.5 — Office Active: auto-select actual key, hide Grace SKU
+# DUYFIX v2.1 — Compact Windows/Office activation progress UI
+
+## Những thay đổi về giao diện
+
+Bản này thay đổi phần hiển thị CMD của **Windows Active (1)** và **Office Active (2)**. Khi chọn một trong hai mục, DUYFIX in ngay `[LOADING] Dang nap module kich hoat...` **trước khi tải module từ GitHub**; việc kiểm tra WMI và OSPP cũng có trạng thái mở đầu thay vì một dòng tiêu đề rồi trống lâu.
+
+Sau khi nạp module, DUYFIX hiển thị các mốc công việc dạng `[2/5] [##--------] 20% Dang chuan bi dich vu`, với thanh tiến trình `Write-Progress` và log từng mốc. Phần trăm là **mốc hoàn thành từng bước**, không phải ước lượng thời gian máy chủ sẽ xử lý.
+
+### Windows Active
+
+1. Kiểm tra trạng thái giấy phép, chỉ hỏi key khi chưa có Retail key.
+2. Cấu hình/khởi động ba dịch vụ Winmgmt, LicenseManager, wuauserv; nếu dịch vụ đã chạy thì không gọi `net start` vô ích. Các thông báo `NET HELPMSG 2182` được ẩn khỏi console.
+3. Lấy Installation ID bằng `slmgr.vbs /dti` và chỉ hiện **độ dài**, không in toàn bộ IID.
+4. Gửi IID đã xác minh tới API, hiển thị `API Key: ****` và giữ tiến độ ở mốc "đang chờ" cho đến khi có phản hồi.
+5. Nạp CID bằng `slmgr /atp`, kích hoạt bằng `slmgr /ato`, kiểm tra `SoftwareLicensingProduct.LicenseStatus`. Chỉ báo `[SUCCESS]` và `100%` nếu Windows xác nhận trạng thái 1.
+
+### Office Active
+
+1. Tìm và đọc Office license qua `ospp.vbs /dstatus`; bỏ qua bản ghi Grace giả trùng, giữ lựa chọn khi có nhiều giấy phép hợp lệ.
+2. Chọn đúng `Installation ID for: <license>` qua `/dinstid`.
+3. Gửi IID/nhận CID bằng chính luồng API hiện có.
+4. Áp dụng `/actcid`, chạy `/act`, đọc lại `/dstatus`. Chỉ báo `[SUCCESS]` và `100%` nếu giấy phép đã chọn ở trạng thái `LICENSED`.
+
+Thông báo HTTP lỗi vẫn hiển thị `[HTTP]` và `[SERVER RESPONSE]` nếu dịch vụ cung cấp, đồng thời ghi lại bước đang xảy ra lỗi `[FAILED AT]`. Không tự động retry API, không thay đổi logic key hay quyền cấp phép.
+
+Các mục Windows Repair, Office Repair, mục 5, và mục 6–7 tạm dừng **không thay đổi**.
+
+### Chạy thử
+
+Mở CMD bằng Administrator:
+
+```cmd
+powershell -nop -c "iex (irm https://raw.githubusercontent.com/duymunn/DUYFIX/main/DuyFix.ps1)"
+```
+
+**Kiểm thử:** Đã kiểm tra mã trên GitHub và các điểm gọi API/cấp phép bằng rà soát tĩnh. Chưa chạy trực tiếp trên PC Windows/Office để xác nhận giao diện, dịch vụ, hay CID thực tế trong bản 2.1; nên thử trên máy đã kích hoạt để quan sát nhánh bỏ qua, sau đó máy có giấy phép hợp lệ.
+
+---
+
+# Previous release: DUYFIX v2.0.5
 
 When `ospp.vbs /dstatus` reports both `Office21ProPlus2021MSDNR_Retail` and `Office21ProPlus2021R_Grace` on the same Office Professional Plus 2021 installation, these are **two license records**, not proof of two Office installations or any previous crack.
 
