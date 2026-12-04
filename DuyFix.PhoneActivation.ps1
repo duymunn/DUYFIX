@@ -473,8 +473,8 @@ function Get-OfficeRecords([string]$Ospp) {
 }
 
 function Activate-OfficeRetail {
-    Write-Host '=== ACTIVE OFFICE ==='
-    Write-Host '[1] FIND OSPP.VBS'
+    Show-ActivationBanner -Name 'OFFICE ACTIVE'
+    Write-ActivationStage -Step 1 -Total 4 -Percent 0 -Message 'Dang tim va kiem tra giay phep Office'
     $scripts = @(Get-OfficeScripts)
     if ($scripts.Count -eq 0) {
         Write-Host 'OSPP.VBS not found under Microsoft Office folders.'
@@ -543,7 +543,7 @@ function Activate-OfficeRetail {
     Push-Location -LiteralPath $folder
     try {
         # [2] Installation ID (IID) for the existing installed product key.
-        Write-Host '[2] GET INSTALLATION ID'
+        Write-ActivationStage -Step 2 -Total 4 -Percent 25 -Message 'Dang lay Installation ID Office'
         $iidText = Invoke-Cscript -Path '.\OSPP.VBS' -Arguments @('/dinstid')
         try {
             $iid = Get-OfficeIidForLicense -Text $iidText -LicenseName $target.Name
@@ -551,23 +551,34 @@ function Activate-OfficeRetail {
             Write-Host $iidText
             throw
         }
-        Write-Host 'Installation ID received.'
+        Write-Host ('[OK] IID: ' + $iid.Length + ' chu so')
 
         # [3] Direct API call with masked console display and milestone progress.
-        $cid = Request-PhoneCID -Iid $iid
+        $cid = Request-PhoneCID -Iid $iid -Step 3 -Total 4 -StartPercent 50
 
-        # [4] Apply the returned Confirmation ID and activate installed Office.
-        Write-Host '[4] APPLY CID AND ACTIVATE OFFICE'
+        Write-ActivationStage -Step 4 -Total 4 -Percent 75 -Message 'Dang nap CID vao Office'
         $cidResult = Invoke-Cscript -Path '.\OSPP.VBS' -Arguments @(('/actcid:' + $cid))
-        Write-Host $cidResult.Trim()
-        if ($cidResult -match '(?im)^\s*ERROR CODE:\s*0x(?!00000000)[0-9a-f]{8}') { return }
+        if ($cidResult -match '(?im)^\s*ERROR CODE:\s*0x(?!00000000)[0-9a-f]{8}') {
+            Write-Host $cidResult.Trim()
+            return
+        }
 
+        Write-ActivationStage -Step 4 -Total 4 -Percent 90 -Message 'Dang kich hoat va xac minh Office'
         $activationResult = Invoke-Cscript -Path '.\OSPP.VBS' -Arguments @('/act')
-        Write-Host $activationResult.Trim()
+        if ($activationResult -match '(?im)^\s*ERROR CODE:\s*0x(?!00000000)[0-9a-f]{8}') {
+            Write-Host $activationResult.Trim()
+            return
+        }
 
         $current = @(Get-OfficeRecords -Ospp $target.Ospp | Where-Object { $_.Sku -eq $target.Sku })
-        foreach ($license in $current) {
-            Write-Host ('Office license status: ' + $license.Status)
+        if (@($current | Where-Object { $_.Status -match '(?i)---LICENSED---' }).Count -gt 0) {
+            Write-ActivationStage -Step 4 -Total 4 -Percent 100 -Message 'Office da kich hoat'
+            Write-Host ('[SUCCESS] Office: Licensed | Key *****' + $target.LastFive) -ForegroundColor Green
+        } else {
+            Write-Host '[NOT LICENSED] Office chua bao LICENSED.'
+            foreach ($license in $current) {
+                Write-Host ('Office license status: ' + $license.Status)
+            }
         }
     } finally {
         Pop-Location
