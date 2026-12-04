@@ -1,0 +1,7 @@
+# DUYFIX Cloudflare Worker gateway only.
+# The stable PowerShell/Office activation source files are not modified.
+# Cloudflare Workers Builds runs from the repository root.
+name = "duyfix"
+main = "deployment/cloudflare/worker.js"
+compatibility_date = "2026-12-04"
+workers_dev = true
