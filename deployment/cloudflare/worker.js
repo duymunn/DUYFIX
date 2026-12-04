@@ -1,8 +1,11 @@
-// DUYFIX 2.2.1 | Cloudflare Worker delivery gateway v0.2
+// DUYFIX 2.2.1 | Cloudflare Worker delivery gateway v0.3
 // PowerShell sources are bundled at deploy time, not fetched over HTTP at runtime.
 import mainScript from "../../DuyFix.ps1";
 import phoneScript from "../../DuyFix.PhoneActivation.ps1";
 import repairScript from "../../DuyFix.Repair.ps1";
+
+const GATEWAY_BUILD = "v0.3-dry-run-clean";
+const REDUNDANT_DRY_RUN_LINE = "[DONE] DRY RUN - NO SYSTEM CHANGES, NO PITVN REQUESTS.";
 
 const RELEASE = Object.freeze({
   main: { marker: "# DUYFIX-PS1: 2.2.1", code: mainScript },
@@ -21,12 +24,16 @@ function reply(body, status = 200) {
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
       "X-Content-Type-Options": "nosniff",
-      "Cache-Control": status === 200 ? "public, max-age=60" : "no-store",
+      "Cache-Control": "no-store, no-cache, must-revalidate",
+      "Pragma": "no-cache",
     },
   });
 }
 
 function checkScripts() {
+  if (mainScript.includes(REDUNDANT_DRY_RUN_LINE)) {
+    return "Outdated DUYFIX dry-run message in bundled script";
+  }
   if (
     !RELEASE.main.code.startsWith(RELEASE.main.marker) ||
     !RELEASE.phone.code.startsWith(RELEASE.phone.marker) ||
@@ -50,15 +57,15 @@ export default {
     }
     const { pathname, origin } = new URL(request.url);
 
-    if (pathname === "/version") {
-      return reply("DUYFIX 2.2.1 | Cloudflare bundled gateway");
-    }
-    if (!["/w", "/phone", "/repair"].includes(pathname)) {
+    if (!["/version", "/w", "/phone", "/repair"].includes(pathname)) {
       return reply("Not found", 404);
     }
 
     const error = checkScripts();
     if (error) return reply(error, 503);
+    if (pathname === "/version") {
+      return reply("DUYFIX 2.2.1 | Cloudflare bundled gateway | " + GATEWAY_BUILD);
+    }
 
     let code = pathname === "/w"
       ? mainScript
