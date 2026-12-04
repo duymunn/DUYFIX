@@ -341,13 +341,14 @@ function Request-PhoneCID([string]$Iid) {
 }
 
 function Activate-WindowsRetail {
-    Write-Host '=== WINDOWS RETAIL - PHONE ACTIVATION ==='
+    Show-ActivationBanner -Name 'WINDOWS ACTIVE'
+    Write-ActivationStage -Step 1 -Total 5 -Percent 0 -Message 'Dang kiem tra giay phep Windows'
     $products = @(
         Get-CimInstance -ClassName SoftwareLicensingProduct -ErrorAction Stop |
         Where-Object { $_.ApplicationID -eq $WindowsAppId -and $_.PartialProductKey -and $_.Name -like 'Windows*' -and -not $_.LicenseIsAddon }
     )
     if (@($products | Where-Object { $_.LicenseStatus -eq 1 }).Count -gt 0) {
-        Write-Host '[SKIP] Windows da kich hoat. Khong thay doi.'
+        Write-Host ('[OK] Windows da kich hoat. Key *****' + ($products | Where-Object { $_.LicenseStatus -eq 1 } | Select-Object -First 1).PartialProductKey) -ForegroundColor Green
         return
     }
 
@@ -394,27 +395,40 @@ function Activate-WindowsRetail {
         return
     }
 
-    # [1] Set startup modes and start Windows activation support services
+    Write-Host ('[OK] Windows Retail | Key *****' + $pending[0].PartialProductKey)
+    Write-ActivationStage -Step 2 -Total 5 -Percent 20 -Message 'Dang chuan bi dich vu'
     Start-WindowsActivationServices
 
-    # [2] slmgr.vbs /dti - Installation ID
+    Write-ActivationStage -Step 3 -Total 5 -Percent 40 -Message 'Dang lay Installation ID'
     $iidOutput = Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/dti')
-    Write-Host $iidOutput.Trim()
     $iid = Get-IidFromText $iidOutput
+    Write-Host ('[OK] IID: ' + $iid.Length + ' chu so')
 
     # [3] PITVN IID -> CID
-    $cid = Request-PhoneCID -Iid $iid
+    $cid = Request-PhoneCID -Iid $iid -Step 4 -Total 5 -StartPercent 60
 
-    # [4] slmgr.vbs /atp CID, then slmgr.vbs /ato
-    & "$env:windir\System32\cscript.exe" //nologo "$env:windir\System32\slmgr.vbs" /atp $cid
-    & "$env:windir\System32\cscript.exe" //nologo "$env:windir\System32\slmgr.vbs" /ato
-
-    $current = @(Get-CimInstance SoftwareLicensingProduct | Where-Object {
+    Write-ActivationStage -Step 5 -Total 5 -Percent 80 -Message 'Dang nap CID vao Windows'
+    $atp = Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/atp', $cid)
+    if ($atp -match '(?im)^\s*(?:Error:|ERROR CODE:)') {
+        Write-Host $atp.Trim()
+        return
+    }
+    Write-ActivationStage -Step 5 -Total 5 -Percent 90 -Message 'Dang kich hoat va xac minh Windows'
+    $ato = Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/ato')
+    if ($ato -match '(?im)^\s*(?:Error:|ERROR CODE:)') {
+        Write-Host $ato.Trim()
+        return
+    }
+    $current = @(Get-CimInstance SoftwareLicensingProduct -ErrorAction Stop | Where-Object {
         $_.ApplicationID -eq $WindowsAppId -and $_.Name -like 'Windows*' -and
         $_.PartialProductKey -and -not $_.LicenseIsAddon
     })
-    foreach ($p in $current) {
-        Write-Host ('LicenseStatus: ' + $p.LicenseStatus + ' | ' + $p.Description)
+    if (@($current | Where-Object { $_.LicenseStatus -eq 1 }).Count -gt 0) {
+        Write-ActivationStage -Step 5 -Total 5 -Percent 100 -Message 'Windows da kich hoat'
+        Write-Host '[SUCCESS] Windows: Licensed' -ForegroundColor Green
+    } else {
+        Write-Host '[NOT LICENSED] Windows chua bao LicenseStatus = 1.'
+        Write-Host (Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/dli'))
     }
 }
 
