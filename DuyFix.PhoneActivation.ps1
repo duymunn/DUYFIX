@@ -177,13 +177,52 @@ function Confirm-Activation {
     }
 }
 
+function Show-ActivationBanner([string]$Name) {
+    $script:ActivationName = $Name
+    $script:ActivationStage = 'Start'
+    Write-Host ''
+    Write-Host '=============================================' -ForegroundColor DarkGray
+    Write-Host ('   DUYFIX - ' + $Name) -ForegroundColor Cyan
+    Write-Host '=============================================' -ForegroundColor DarkGray
+}
+
+function Write-ActivationStage {
+    param([int]$Step, [int]$Total, [int]$Percent, [string]$Message)
+    # Milestones only; percentage does not estimate server processing time.
+    $value = [Math]::Max(0,[Math]::Min(100,$Percent))
+    $filled = [int][Math]::Floor($value / 10)
+    $bar = ('#' * $filled) + ('-' * (10 - $filled))
+    $script:ActivationStage = ('{0}/{1} - {2}' -f $Step,$Total,$Message)
+    Write-Host ('[{0}/{1}] [{2}] {3,3}%  {4}' -f $Step,$Total,$bar,$value,$Message)
+    Write-Progress -Id 7 -Activity ('DUYFIX - ' + $script:ActivationName) -Status $Message -PercentComplete $value
+}
+
+function Finish-ActivationProgress {
+    Write-Progress -Id 7 -Activity ('DUYFIX - ' + $script:ActivationName) -Completed
+}
+
 function Start-WindowsActivationServices {
-    & sc.exe config Winmgmt start= demand
-    & net.exe start Winmgmt
-    & sc.exe config LicenseManager start= auto
-    & net.exe start LicenseManager
-    & sc.exe config wuauserv start= auto
-    & net.exe start wuauserv
+    $items = @(
+        @{ Name='Winmgmt'; Mode='demand' },
+        @{ Name='LicenseManager'; Mode='auto' },
+        @{ Name='wuauserv'; Mode='auto' }
+    )
+    foreach ($item in $items) {
+        # Retain the documented startup modes but suppress NET HELPMSG 2182 noise.
+        $response = & sc.exe config $item.Name start= $item.Mode 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            throw (('sc config {0}: ' -f $item.Name) + ($response | Out-String).Trim())
+        }
+        $service = Get-Service -Name $item.Name -ErrorAction Stop
+        if ($service.Status -ne 'Running') {
+            $response = & net.exe start $item.Name 2>&1
+            $service = Get-Service -Name $item.Name -ErrorAction Stop
+            if ($service.Status -ne 'Running') {
+                throw (('net start {0}: ' -f $item.Name) + ($response | Out-String).Trim())
+            }
+        }
+    }
+    Write-Host '[OK] Winmgmt / LicenseManager / wuauserv'
 }
 
 function Get-CidServerMessage {
