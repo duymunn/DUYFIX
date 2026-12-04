@@ -322,13 +322,26 @@ function Request-PhoneCID([string]$Iid, [int]$Step = 3, [int]$Total = 4) {
     }
 }
 
+function Get-WindowsActivationProducts {
+    # Server-side WMI filtering avoids loading unrelated license records.
+    $query = "ApplicationID = '$WindowsAppId' AND PartialProductKey IS NOT NULL"
+    return @(
+        Get-CimInstance -ClassName SoftwareLicensingProduct -Filter $query -Property @('ID','Name','Description','LicenseStatus','PartialProductKey','LicenseIsAddon') -ErrorAction Stop |
+        Where-Object { $_.Name -like 'Windows*' -and -not $_.LicenseIsAddon }
+    )
+}
+
+function Get-WindowsLicenseState([string]$ActivationId) {
+    # Check the chosen Windows license only after /atp or /ato.
+    $license = Get-CimInstance -ClassName SoftwareLicensingProduct -Filter ("ID = '" + $ActivationId + "'") -Property @('ID','LicenseStatus') -ErrorAction Stop
+    if ($null -eq $license) { return $null }
+    return [int]$license.LicenseStatus
+}
+
 function Activate-WindowsRetail {
     Show-ActivationBanner -Name 'WINDOWS ACTIVE'
     Write-ActivationStage -Step 1 -Total 5 -Message 'Dang kiem tra giay phep Windows'
-    $products = @(
-        Get-CimInstance -ClassName SoftwareLicensingProduct -ErrorAction Stop |
-        Where-Object { $_.ApplicationID -eq $WindowsAppId -and $_.PartialProductKey -and $_.Name -like 'Windows*' -and -not $_.LicenseIsAddon }
-    )
+    $products = @(Get-WindowsActivationProducts)
     if (@($products | Where-Object { $_.LicenseStatus -eq 1 }).Count -gt 0) {
         Write-Host ('[OK] Windows da kich hoat. Key *****' + ($products | Where-Object { $_.LicenseStatus -eq 1 } | Select-Object -First 1).PartialProductKey) -ForegroundColor Green
         return
@@ -355,10 +368,7 @@ function Activate-WindowsRetail {
             $credential = $null
             $secureKey = $null
         }
-        $products = @(
-            Get-CimInstance SoftwareLicensingProduct |
-            Where-Object { $_.ApplicationID -eq $WindowsAppId -and $_.PartialProductKey -and $_.Name -like 'Windows*' -and -not $_.LicenseIsAddon }
-        )
+        $products = @(Get-WindowsActivationProducts)
         if (@($products | Where-Object { $_.LicenseStatus -eq 1 }).Count -gt 0) {
             Write-Host 'Windows reports LicenseStatus=1.'
             return
@@ -389,23 +399,26 @@ function Activate-WindowsRetail {
     # [3] PITVN IID -> CID
     $cid = Request-PhoneCID -Iid $iid -Step 4 -Total 5
 
-    Write-ActivationStage -Step 5 -Total 5 -Message 'Dang nap CID vao Windows'
+    Write-ActivationStage -Step 5 -Total 5 -Message 'Dang nap CID va xac minh'
     $atp = Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/atp', $cid)
     if ($atp -match '(?im)^\s*(?:Error:|ERROR CODE:)') {
         Write-Host $atp.Trim()
         return
     }
-    Write-Host '       Dang kich hoat va xac minh Windows...'
-    $ato = Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/ato')
-    if ($ato -match '(?im)^\s*(?:Error:|ERROR CODE:)') {
-        Write-Host $ato.Trim()
-        return
+
+    # /ato requests online activation. Skip it if /atp has already licensed Windows.
+    $licenseStatus = Get-WindowsLicenseState -ActivationId ([string]$pending[0].ID)
+    if ($licenseStatus -ne 1) {
+        Write-Host '       Chua Licensed sau CID; dang thu /ato...'
+        $ato = Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/ato')
+        if ($ato -match '(?im)^\s*(?:Error:|ERROR CODE:)') {
+            Write-Host $ato.Trim()
+            return
+        }
+        $licenseStatus = Get-WindowsLicenseState -ActivationId ([string]$pending[0].ID)
     }
-    $current = @(Get-CimInstance SoftwareLicensingProduct -ErrorAction Stop | Where-Object {
-        $_.ApplicationID -eq $WindowsAppId -and $_.Name -like 'Windows*' -and
-        $_.PartialProductKey -and -not $_.LicenseIsAddon
-    })
-    if (@($current | Where-Object { $_.LicenseStatus -eq 1 }).Count -gt 0) {
+
+    if ($licenseStatus -eq 1) {
         Write-Host '[SUCCESS] Windows: Licensed' -ForegroundColor Green
     } else {
         Write-Host '[NOT LICENSED] Windows chua bao LicenseStatus = 1.'
