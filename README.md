@@ -1,4 +1,25 @@
-# DUYFIX v2.2 — Faster Windows Active and minimal console UI
+# DUYFIX v2.2.1 — Windows Active key and IID display
+
+Chỉ thay đổi hai dòng hiển thị của Windows Active (giữ nguyên quy trình kích hoạt):
+
+```text
+[1/5] Dang kiem tra giay phep Windows
+[OK] Windows Retail | Key : ABCDE
+
+[3/5] Dang lay Installation ID
+[OK] IID: <toan bo Installation ID do Windows tra ve>
+```
+
+- Key: hiển thị chính xác năm ký tự cuối của Product Key đã cài.
+- IID: hiển thị đầy đủ mọi chữ số, kể cả số 0 đầu dãy, từ `slmgr.vbs /dti`.
+- Office Active, CID API, Windows Repair và Office Repair không thay đổi.
+- Khi chia sẻ ảnh CMD hoặc log, lưu ý IID đầy đủ sẽ xuất hiện trong ảnh.
+
+Chưa kiểm thử trực tiếp trên máy thật; đã xác minh các file và đường dẫn commit GitHub.
+
+---
+
+# Previous version: DUYFIX v2.2
 
 ## Thay đổi
 
