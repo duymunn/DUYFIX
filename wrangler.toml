@@ -5,3 +5,9 @@ name = "duyfix"
 main = "deployment/cloudflare/worker.js"
 compatibility_date = "2026-12-04"
 workers_dev = true
+
+# Bundle PowerShell text into the deployed Worker (no GitHub fetch at runtime).
+[[rules]]
+type = "Text"
+globs = ["**/*.ps1"]
+fallthrough = true
