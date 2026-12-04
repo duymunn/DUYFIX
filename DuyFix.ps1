@@ -368,7 +368,6 @@ try {
     if ($Mode -eq '--dry-run') {
         Write-Host '[LICENSE EXPIRY]'
         & "$env:windir\System32\cscript.exe" //nologo "$env:windir\System32\slmgr.vbs" /xpr
-        Write-Host '[DONE] DRY RUN - NO SYSTEM CHANGES, NO PITVN REQUESTS.'
     } elseif ($Mode -eq '--api-test') {
         Test-PitvnConnectivity
         Write-Host '[DONE] No IID or API key was sent. No system changes.'
