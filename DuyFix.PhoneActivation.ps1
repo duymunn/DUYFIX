@@ -1,4 +1,4 @@
-# DUYFIX-PHONE: 1.9.6
+# DUYFIX-PHONE: 2.1
 # Windows / Office Retail phone activation with an existing licensed key.
 # The tool may install a user-supplied Retail key only with confirmation.
 # Windows Active uses the configured four-step phone activation workflow.
@@ -266,29 +266,23 @@ function Get-CidServerMessage {
     return $message.Trim()
 }
 
-function Request-PhoneCID([string]$Iid) {
+function Request-PhoneCID([string]$Iid, [int]$Step = 3, [int]$Total = 4, [int]$StartPercent = 50) {
     # Block truncated IIDs before any HTTP request; preserve leading zeros.
     if ($Iid -notmatch '^[0-9]{45,90}$') {
         Write-Host ('IID length: ' + $Iid.Length + ' digits')
         throw 'Installation ID is invalid. No CID request was sent.'
     }
-    $activity = '3/4 - Confirmation ID'
     $apikey = $null
     $headers = $null
     $body = $null
-    Write-Host '[3] GET CONFIRMATION ID'
+    Write-ActivationStage -Step $Step -Total $Total -Percent $StartPercent -Message 'Dang chuan bi yeu cau CID'
     Write-Host 'API Key: ****'
-    Write-Host '[  0%] Chuan bi yeu cau'
-    Write-Progress -Id 3 -Activity $activity -Status '0% - Chuan bi yeu cau' -PercentComplete 0
     try {
     $apikey = 'pk_sH7CrNn75rbMwAccW9rLIb6CEhvLY1LfYFzW3wMb_kw'
         $body = @{ iid = $Iid } | ConvertTo-Json -Compress
         $headers = @{ Authorization = ('Bearer ' + $apikey) }
-        Write-Host '[ 25%] Da tao du lieu IID'
-        Write-Progress -Id 3 -Activity $activity -Status '25% - Da tao du lieu IID' -PercentComplete 25
 
-        Write-Host '[ 50%] Dang xu ly CID'
-        Write-Progress -Id 3 -Activity $activity -Status '50% - Dang xu ly CID' -PercentComplete 50
+        Write-ActivationStage -Step $Step -Total $Total -Percent ($StartPercent + 5) -Message 'Dang cho he thong tra CID'
         Write-Host ('IID length: ' + $Iid.Length + ' digits')
         try {
             $reply = Invoke-RestMethod -Uri $ApiUrl -Method Post -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 45 -ErrorAction Stop
@@ -329,14 +323,12 @@ function Request-PhoneCID([string]$Iid) {
         if ($cid -notmatch '^(?:[0-9]{48}|[0-9]{54})$') {
             throw 'PITVN did not return a numeric CID of the required length.'
         }
-        Write-Host '[100%] Da nhan va kiem tra CID'
-        Write-Progress -Id 3 -Activity $activity -Status '100% - Da nhan CID' -PercentComplete 100
+        Write-Host '[OK] CID da nhan va kiem tra dinh dang'
         return $cid
     } finally {
         $apikey = $null
         $headers = $null
         $body = $null
-        Write-Progress -Id 3 -Activity $activity -Completed
     }
 }
 
@@ -591,5 +583,10 @@ try {
     if ($Product -eq 'Windows') { Activate-WindowsRetail }
     else { Activate-OfficeRetail }
 } catch {
-    Write-Host ('[ERROR] ' + $_.Exception.Message)
+    if ($script:ActivationStage) {
+        Write-Host ('[FAILED AT] ' + $script:ActivationStage)
+    }
+    Write-Host ('[ERROR] ' + $_.Exception.Message) -ForegroundColor Red
+} finally {
+    if ($script:ActivationName) { Finish-ActivationProgress }
 }
