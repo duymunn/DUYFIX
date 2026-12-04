@@ -17,9 +17,9 @@ Provide a shorter command through a temporary `*.workers.dev` address without re
 7. Test `/w` *as text*, not via execution, on your own PC: use `irm https://YOUR-WORKER-URL/w | Select-Object -First 1` or open `/w` in a browser. The text should start with `# DUYFIX-PS1: 2.2.1`.
 8. On an authorized test PC, run the **read-only mode** before activating any real products:
 
-   `powershell -nop -c "iex(irm https://YOUR-WORKER-URL/w)" --dry-run`
+   `powershell -nop -c "& ([scriptblock]::Create((irm 'https://YOUR-WORKER-URL/w'))) -Mode '--dry-run'"`
 
-   Check the actual argument handling of the command you use. An alternative is to run the downloaded script via PowerShell with a local reviewed copy and its `--dry-run` parameter.
+   In this command, `-Mode '--dry-run'` is passed explicitly to the DUYFIX script block. Do not append `--dry-run` after an `iex(...)` one-liner and assume it reaches DUYFIX.
 
 9. Only after successful read-only checks should you consider a controlled activation test for legitimately licensed products. Do not migrate the customer command until the Cloudflare path passes the same tests as the GitHub path.
 
