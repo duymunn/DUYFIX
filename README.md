@@ -1,4 +1,31 @@
-# DUYFIX v2.1 — Compact Windows/Office activation progress UI
+# DUYFIX v2.2 — Faster Windows Active and minimal console UI
+
+## Thay đổi
+
+- Windows Active bắt đầu bằng một dòng `[LOADING]` ngay khi chọn menu, tiếp theo là tiêu đề duy nhất của module.
+- Bỏ thanh `Write-Progress`, thanh ASCII và các dòng `10%, 20%, 30%...`. Hiển thị `[1/5] Dang kiem tra giay phep Windows` và một vài trạng thái `[OK]`, `[SUCCESS]` hoặc lỗi thật.
+- Office Active cũng dùng giao diện một dòng theo từng bước, **không thay đổi trình tự kích hoạt Office**.
+- Lần truy vấn giấy phép Windows đầu tiên dùng `Get-CimInstance -Filter` và `-Property` để giới hạn các đối tượng/thuộc tính được đọc, thay vì quét toàn bộ `SoftwareLicensingProduct` ở phía PowerShell.
+- Sau khi cài Product Key trên máy mới, dùng lại truy vấn có bộ lọc.
+- Bước cuối Windows: áp dụng CID bằng `slmgr.vbs /atp`, kiểm tra trạng thái **của đúng ActivationID**. Nếu `LicenseStatus=1`, dừng và báo thành công; **không chạy `/ato` không cần thiết**. Chỉ chạy `/ato` nếu chưa Licensed, rồi kiểm tra lại. Microsoft phân biệt `/atp` là kích hoạt bằng CID với `/ato` là thử kích hoạt trực tuyến.
+- Giữ nguyên API, Product Key và các thành phần Windows Repair/Office Repair; mục gỡ WPS/360 tiếp tục tạm khóa.
+
+Các bước hiển thị là trạng thái công việc, **không phải thanh thời gian giả lập**. Không ghi hoặc hiển thị thời gian chi tiết. Bản 2.2 được rà soát tĩnh trên GitHub; **chưa kiểm tra thời gian thực tế trên máy khách** và không cam kết tổng thời gian cụ thể.
+
+### Chạy trong CMD Administrator
+
+```cmd
+powershell -nop -c "iex (irm https://raw.githubusercontent.com/duymunn/DUYFIX/main/DuyFix.ps1)"
+```
+
+Tham khảo:
+- https://learn.microsoft.com/en-us/powershell/module/cimcmdlets/get-ciminstance
+- https://learn.microsoft.com/en-us/windows-server/get-started/activation-slmgr-vbs-options
+- https://support.microsoft.com/en-us/windows/activation/activate-windows-online-or-offline-using-installation-and-confirmation-id
+
+---
+
+# Previous release: DUYFIX v2.1
 
 ## Những thay đổi về giao diện
 
