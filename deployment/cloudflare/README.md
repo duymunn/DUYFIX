@@ -1,66 +1,59 @@
-# Cloudflare Workers gateway for DUYFIX
+# DUYFIX 2.2.1 — Cloudflare Workers delivery
 
-**Status: prepared but NOT deployed.** This folder is an optional, standalone delivery route for the existing **DUYFIX v2.2.1**. It does not change `DuyFix.ps1`, `DuyFix.PhoneActivation.ps1`, `DuyFix.Repair.ps1` or `DuyFix.cmd` and does not affect the current customer command.
+**Cloudflare hostname:** `https://duyfix.duy-munn.workers.dev`
 
-## Why
+**Status:** The Worker is connected to the main DUYFIX repository through Cloudflare Workers Builds. After each GitHub push, confirm the production deployment is successful before testing. No change is made to DUYFIX's Windows/Office activation logic.
 
-Provide a shorter command through a temporary `*.workers.dev` address without requiring a custom domain or VPS. The Cloudflare Worker fetches exact, pinned GitHub commit snapshots and **serves the content**, not a HTTP redirect. The two module URLs embedded in the entrypoint are rewritten to `/phone` and `/repair` on the same Worker domain.
+## Fix for `DUYFIX temporarily unavailable`
 
-## Set up in Cloudflare dashboard
+The original gateway v0.1 downloaded immutable GitHub raw files on **each** `/w`, `/phone`, or `/repair` request. A runtime fetch error or non-2xx response caused the generic 502 `DUYFIX temporarily unavailable`. The exact upstream error could not be determined from the original message.
 
-1. Create/sign in to a free account at https://dash.cloudflare.com/ .
-2. Open **Workers & Pages** > **Create application** > **Hello World / Worker** (wording may vary).
-3. Choose a Worker name, for example `duyfix`, and complete the creation/deployment.
-4. Use **Edit code**, replace the template with the full source of [worker.js](./worker.js), then deploy again.
-5. Cloudflare assigns a real address such as `https://duyfix.ACCOUNT-SUBDOMAIN.workers.dev` (placeholder only). Copy the exact address shown in your Cloudflare dashboard.
-6. Open `/version` in a browser and check that it prints `DUYFIX 2.2.1 | Cloudflare gateway test`.
-7. Test `/w` *as text*, not via execution, on your own PC: use `irm https://YOUR-WORKER-URL/w | Select-Object -First 1` or open `/w` in a browser. The text should start with `# DUYFIX-PS1: 2.2.1`.
-8. On an authorized test PC, run the **read-only mode** before activating any real products:
+The new gateway v0.2 **bundles** the three existing PowerShell source files at Cloudflare deploy time by using Wrangler Text module imports (`[[rules]]` in `wrangler.toml`). The Worker no longer fetches GitHub at request time. This avoids dependency on GitHub connectivity when a customer runs the tool.
 
-   `powershell -nop -c "& ([scriptblock]::Create((irm 'https://YOUR-WORKER-URL/w'))) -Mode '--dry-run'"`
+- `deployment/cloudflare/worker.js` imports the existing `DuyFix.ps1`, `DuyFix.PhoneActivation.ps1`, and `DuyFix.Repair.ps1` as text.
+- `wrangler.toml` uses `main = "deployment/cloudflare/worker.js"`, plus a `Text` module rule for `**/*.ps1`.
+- The Worker validates the expected version markers and pinned module URLs before responding.
+- For `/w`, existing pinned module URL strings are rewritten to `https://duyfix.duy-munn.workers.dev/phone` and `/repair` based on the request origin.
+- If the GitHub source scripts are changed later, the gateway fails closed when its version or pin checks no longer match. Review and update the gateway release separately.
 
-   In this command, `-Mode '--dry-run'` is passed explicitly to the DUYFIX script block. Do not append `--dry-run` after an `iex(...)` one-liner and assume it reaches DUYFIX.
+## Cloudflare deployment
 
-9. Only after successful read-only checks should you consider a controlled activation test for legitimately licensed products. Do not migrate the customer command until the Cloudflare path passes the same tests as the GitHub path.
+The Cloudflare project `duyfix` has already been connected to the GitHub repository `duymunn/DUYFIX`. Keep the Cloudflare settings:
 
-### Eventual customer command
-
-After deployment and testing, the command will have the form:
-
-```cmd
-powershell -nop -c "iex(irm https://duyfix.YOUR-ACCOUNT.workers.dev/w)"
-```
-
-Replace the placeholder with the exact `workers.dev` URL actually assigned by Cloudflare. This repo does not include a live URL yet.
-
-## Available endpoints
-
-| Path | Behavior |
+| Cloudflare build setting | Value |
 |---|---|
-| `/w` | Stable v2.2.1 entrypoint with pinned module URLs rewritten to this gateway |
-| `/phone` | Pinned v2.2.1 Windows/Office activation module |
-| `/repair` | Pinned v2.0 repair module |
-| `/version` | Plain-text version/readiness check |
+| GitHub repository | `duymunn/DUYFIX` |
+| Production branch | `main` |
+| Build command | Leave empty |
+| Deploy command | `npx wrangler deploy` |
+| Root directory | Repository root |
 
-Other routes return 404. If the upstream script cannot be fetched or a pin/marker is unexpected, the Worker fails closed with an error. It does not fall back to a moving GitHub branch.
+Cloudflare should automatically create a new build for commits on `main`. Go to **Workers & Pages -> duyfix -> Deployments** to verify all build stages are green. If the latest commit is not deployed, check the Cloudflare build settings / trigger the deployment.
 
-## Important limitations and security notes
+## Verification (in this order)
 
-- The Worker deployment is an **additional alternative**, not a modification of the working GitHub one-liner. The stable path remains available.
-- Hiding `github.com` from the typed CMD command **does not hide the public repository, reverse-proxy infrastructure or the downloadable PowerShell source**.
-- At present the existing phone module includes a **credential embedded in script source**. A proxy does **not** secure that credential; clients requesting `/phone` can inspect it. It should be treated as exposed and eventually replaced with a suitable server-side workflow (subject to PITVN's terms). Do not add any further secrets to the Worker or public repo.
-- A mutable Worker URL becomes a sensitive software distribution point. Restrict Cloudflare account access and enable multifactor authentication. Pin reviewed source commits and verify release contents after any update.
-- Never trust or execute code from a newly created endpoint before reading or testing it. If `/version` or script marker is wrong, use the known-good GitHub path instead.
-- Free usage and UI details may change; see https://developers.cloudflare.com/workers/platform/limits/ .
+1. Open `https://duyfix.duy-munn.workers.dev/version` — must return `DUYFIX 2.2.1 | Cloudflare bundled gateway`. If it still says `Cloudflare gateway test`, Cloudflare has not deployed the new Worker yet.
+2. Open `https://duyfix.duy-munn.workers.dev/w` — must return PowerShell text beginning with `# DUYFIX-PS1: 2.2.1` and contain rewritten module links under this Worker host. Do not execute yet.
+3. Open `/phone` and `/repair` using the same hostname — the source must begin with `# DUYFIX-PHONE: 2.2.1` and `# DUYFIX-REPAIR: 2.0`, respectively.
+4. From Administrator PowerShell/CMD on a lab machine, run read-only diagnostic mode first:
 
-## Migrating to a custom domain later
+   `powershell -nop -c "& ([scriptblock]::Create((irm 'https://duyfix.duy-munn.workers.dev/w'))) -Mode '--dry-run'"`
 
-Bind a custom domain to the same Worker when ready. The script itself derives module URLs from the incoming request origin, so no GitHub code change is needed to switch from `workers.dev` to the domain. Leave the original `workers.dev` URL active during transition if customers still use it.
+5. Only after these checks, run menu mode on a test machine with the appropriate license:
+
+   `powershell -nop -c "iex(irm https://duyfix.duy-munn.workers.dev/w)"`
+
+Do not ask customers to change commands until deployment and test-machine checks succeed.
+
+## Safety
+
+- GitHub DUYFIX v2.2.1 continues to work using the existing original command. Its three PowerShell runtime source files and `DuyFix.cmd` have **not** been changed for Cloudflare.
+- Cloudflare distribution hides the GitHub link from the short command but does not protect the PowerShell source from inspection.
+- The existing phone activation module already contains a credential in source. Packaging the same file into Cloudflare **does not make that credential secure**; any recipient of the PowerShell code can inspect it. Do not add further secrets.
+- Lock down Cloudflare account access and use MFA. A Worker deployment can affect every client using its URL.
 
 ## Rollback
 
-If the Worker has problems, immediately return to the unchanged, reviewed GitHub entrypoint:
+Use the existing GitHub URL if Cloudflare is unavailable:
 
-```cmd
-powershell -nop -c "iex (irm https://raw.githubusercontent.com/duymunn/DUYFIX/main/DuyFix.ps1)"
-```
+   `powershell -nop -c "iex (irm https://raw.githubusercontent.com/duymunn/DUYFIX/main/DuyFix.ps1)"`
