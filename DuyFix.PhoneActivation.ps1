@@ -1,4 +1,4 @@
-# DUYFIX-PHONE: 2.1
+# DUYFIX-PHONE: 2.2
 # Windows / Office Retail phone activation with an existing licensed key.
 # The tool may install a user-supplied Retail key only with confirmation.
 # Windows Active uses the configured four-step phone activation workflow.
@@ -179,26 +179,17 @@ function Confirm-Activation {
 
 function Show-ActivationBanner([string]$Name) {
     $script:ActivationName = $Name
-    $script:ActivationStage = 'Start'
+    $script:ActivationStage = 'Khoi dong'
     Write-Host ''
-    Write-Host '=============================================' -ForegroundColor DarkGray
-    Write-Host ('   DUYFIX - ' + $Name) -ForegroundColor Cyan
-    Write-Host '=============================================' -ForegroundColor DarkGray
+    Write-Host ('DUYFIX | ' + $Name) -ForegroundColor Cyan
+    Write-Host ('-' * 34) -ForegroundColor DarkGray
 }
 
 function Write-ActivationStage {
-    param([int]$Step, [int]$Total, [int]$Percent, [string]$Message)
-    # Milestones only; percentage does not estimate server processing time.
-    $value = [Math]::Max(0,[Math]::Min(100,$Percent))
-    $filled = [int][Math]::Floor($value / 10)
-    $bar = ('#' * $filled) + ('-' * (10 - $filled))
+    param([int]$Step, [int]$Total, [string]$Message)
+    # One compact status line per workflow step; no duplicate percentages/bars.
     $script:ActivationStage = ('{0}/{1} - {2}' -f $Step,$Total,$Message)
-    Write-Host ('[{0}/{1}] [{2}] {3,3}%  {4}' -f $Step,$Total,$bar,$value,$Message)
-    Write-Progress -Id 7 -Activity ('DUYFIX - ' + $script:ActivationName) -Status $Message -PercentComplete $value
-}
-
-function Finish-ActivationProgress {
-    Write-Progress -Id 7 -Activity ('DUYFIX - ' + $script:ActivationName) -Completed
+    Write-Host ('[{0}/{1}] {2}' -f $Step,$Total,$Message)
 }
 
 function Start-WindowsActivationServices {
@@ -266,7 +257,7 @@ function Get-CidServerMessage {
     return $message.Trim()
 }
 
-function Request-PhoneCID([string]$Iid, [int]$Step = 3, [int]$Total = 4, [int]$StartPercent = 50) {
+function Request-PhoneCID([string]$Iid, [int]$Step = 3, [int]$Total = 4) {
     # Block truncated IIDs before any HTTP request; preserve leading zeros.
     if ($Iid -notmatch '^[0-9]{45,90}$') {
         Write-Host ('IID length: ' + $Iid.Length + ' digits')
@@ -275,15 +266,14 @@ function Request-PhoneCID([string]$Iid, [int]$Step = 3, [int]$Total = 4, [int]$S
     $apikey = $null
     $headers = $null
     $body = $null
-    Write-ActivationStage -Step $Step -Total $Total -Percent $StartPercent -Message 'Dang chuan bi yeu cau CID'
+    Write-ActivationStage -Step $Step -Total $Total -Message 'Dang chuan bi yeu cau CID'
     Write-Host 'API Key: ****'
     try {
     $apikey = 'pk_sH7CrNn75rbMwAccW9rLIb6CEhvLY1LfYFzW3wMb_kw'
         $body = @{ iid = $Iid } | ConvertTo-Json -Compress
         $headers = @{ Authorization = ('Bearer ' + $apikey) }
 
-        Write-ActivationStage -Step $Step -Total $Total -Percent ($StartPercent + 5) -Message 'Dang cho he thong tra CID'
-        Write-Host ('IID length: ' + $Iid.Length + ' digits')
+        Write-Host '       Dang cho he thong tra CID...'
         try {
             $reply = Invoke-RestMethod -Uri $ApiUrl -Method Post -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 45 -ErrorAction Stop
         } catch {
@@ -334,7 +324,7 @@ function Request-PhoneCID([string]$Iid, [int]$Step = 3, [int]$Total = 4, [int]$S
 
 function Activate-WindowsRetail {
     Show-ActivationBanner -Name 'WINDOWS ACTIVE'
-    Write-ActivationStage -Step 1 -Total 5 -Percent 0 -Message 'Dang kiem tra giay phep Windows'
+    Write-ActivationStage -Step 1 -Total 5 -Message 'Dang kiem tra giay phep Windows'
     $products = @(
         Get-CimInstance -ClassName SoftwareLicensingProduct -ErrorAction Stop |
         Where-Object { $_.ApplicationID -eq $WindowsAppId -and $_.PartialProductKey -and $_.Name -like 'Windows*' -and -not $_.LicenseIsAddon }
@@ -388,24 +378,24 @@ function Activate-WindowsRetail {
     }
 
     Write-Host ('[OK] Windows Retail | Key *****' + $pending[0].PartialProductKey)
-    Write-ActivationStage -Step 2 -Total 5 -Percent 20 -Message 'Dang chuan bi dich vu'
+    Write-ActivationStage -Step 2 -Total 5 -Message 'Dang chuan bi dich vu'
     Start-WindowsActivationServices
 
-    Write-ActivationStage -Step 3 -Total 5 -Percent 40 -Message 'Dang lay Installation ID'
+    Write-ActivationStage -Step 3 -Total 5 -Message 'Dang lay Installation ID'
     $iidOutput = Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/dti')
     $iid = Get-IidFromText $iidOutput
     Write-Host ('[OK] IID: ' + $iid.Length + ' chu so')
 
     # [3] PITVN IID -> CID
-    $cid = Request-PhoneCID -Iid $iid -Step 4 -Total 5 -StartPercent 60
+    $cid = Request-PhoneCID -Iid $iid -Step 4 -Total 5
 
-    Write-ActivationStage -Step 5 -Total 5 -Percent 80 -Message 'Dang nap CID vao Windows'
+    Write-ActivationStage -Step 5 -Total 5 -Message 'Dang nap CID vao Windows'
     $atp = Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/atp', $cid)
     if ($atp -match '(?im)^\s*(?:Error:|ERROR CODE:)') {
         Write-Host $atp.Trim()
         return
     }
-    Write-ActivationStage -Step 5 -Total 5 -Percent 90 -Message 'Dang kich hoat va xac minh Windows'
+    Write-Host '       Dang kich hoat va xac minh Windows...'
     $ato = Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/ato')
     if ($ato -match '(?im)^\s*(?:Error:|ERROR CODE:)') {
         Write-Host $ato.Trim()
@@ -416,7 +406,6 @@ function Activate-WindowsRetail {
         $_.PartialProductKey -and -not $_.LicenseIsAddon
     })
     if (@($current | Where-Object { $_.LicenseStatus -eq 1 }).Count -gt 0) {
-        Write-ActivationStage -Step 5 -Total 5 -Percent 100 -Message 'Windows da kich hoat'
         Write-Host '[SUCCESS] Windows: Licensed' -ForegroundColor Green
     } else {
         Write-Host '[NOT LICENSED] Windows chua bao LicenseStatus = 1.'
@@ -466,7 +455,7 @@ function Get-OfficeRecords([string]$Ospp) {
 
 function Activate-OfficeRetail {
     Show-ActivationBanner -Name 'OFFICE ACTIVE'
-    Write-ActivationStage -Step 1 -Total 4 -Percent 0 -Message 'Dang tim va kiem tra giay phep Office'
+    Write-ActivationStage -Step 1 -Total 4 -Message 'Dang tim va kiem tra giay phep Office'
     $scripts = @(Get-OfficeScripts)
     if ($scripts.Count -eq 0) {
         Write-Host 'OSPP.VBS not found under Microsoft Office folders.'
@@ -535,7 +524,7 @@ function Activate-OfficeRetail {
     Push-Location -LiteralPath $folder
     try {
         # [2] Installation ID (IID) for the existing installed product key.
-        Write-ActivationStage -Step 2 -Total 4 -Percent 25 -Message 'Dang lay Installation ID Office'
+        Write-ActivationStage -Step 2 -Total 4 -Message 'Dang lay Installation ID Office'
         $iidText = Invoke-Cscript -Path '.\OSPP.VBS' -Arguments @('/dinstid')
         try {
             $iid = Get-OfficeIidForLicense -Text $iidText -LicenseName $target.Name
@@ -546,16 +535,16 @@ function Activate-OfficeRetail {
         Write-Host ('[OK] IID: ' + $iid.Length + ' chu so')
 
         # [3] Direct API call with masked console display and milestone progress.
-        $cid = Request-PhoneCID -Iid $iid -Step 3 -Total 4 -StartPercent 50
+        $cid = Request-PhoneCID -Iid $iid -Step 3 -Total 4
 
-        Write-ActivationStage -Step 4 -Total 4 -Percent 75 -Message 'Dang nap CID vao Office'
+        Write-ActivationStage -Step 4 -Total 4 -Message 'Dang nap CID vao Office'
         $cidResult = Invoke-Cscript -Path '.\OSPP.VBS' -Arguments @(('/actcid:' + $cid))
         if ($cidResult -match '(?im)^\s*ERROR CODE:\s*0x(?!00000000)[0-9a-f]{8}') {
             Write-Host $cidResult.Trim()
             return
         }
 
-        Write-ActivationStage -Step 4 -Total 4 -Percent 90 -Message 'Dang kich hoat va xac minh Office'
+        Write-Host '       Dang kich hoat va xac minh Office...'
         $activationResult = Invoke-Cscript -Path '.\OSPP.VBS' -Arguments @('/act')
         if ($activationResult -match '(?im)^\s*ERROR CODE:\s*0x(?!00000000)[0-9a-f]{8}') {
             Write-Host $activationResult.Trim()
@@ -564,7 +553,6 @@ function Activate-OfficeRetail {
 
         $current = @(Get-OfficeRecords -Ospp $target.Ospp | Where-Object { $_.Sku -eq $target.Sku })
         if (@($current | Where-Object { $_.Status -match '(?i)---LICENSED---' }).Count -gt 0) {
-            Write-ActivationStage -Step 4 -Total 4 -Percent 100 -Message 'Office da kich hoat'
             Write-Host ('[SUCCESS] Office: Licensed | Key *****' + $target.LastFive) -ForegroundColor Green
         } else {
             Write-Host '[NOT LICENSED] Office chua bao LICENSED.'
@@ -588,5 +576,5 @@ try {
     }
     Write-Host ('[ERROR] ' + $_.Exception.Message) -ForegroundColor Red
 } finally {
-    if ($script:ActivationName) { Finish-ActivationProgress }
+    # No progress bar to clear; leave last stage and diagnostic visible.
 }
