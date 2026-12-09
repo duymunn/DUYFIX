@@ -1,59 +1,46 @@
-# DUYFIX 2.2.1 — Cloudflare Workers delivery
+# DUYFIX v2.3.1 — Cloudflare Workers distribution
 
-**Cloudflare hostname:** `https://duyfix.duy-munn.workers.dev`
+**Endpoint:** https://duyfix.duy-munn.workers.dev
 
-**Status:** The Worker is connected to the main DUYFIX repository through Cloudflare Workers Builds. After each GitHub push, confirm the production deployment is successful before testing. No change is made to DUYFIX's Windows/Office activation logic.
+**Worker release:** `v0.4-office-convert`. GitHub `main` remains the source of the build. The Worker serves Text-module imports and never fetches GitHub at request time.
 
-## Fix for `DUYFIX temporarily unavailable`
+## Endpoints
 
-The original gateway v0.1 downloaded immutable GitHub raw files on **each** `/w`, `/phone`, or `/repair` request. A runtime fetch error or non-2xx response caused the generic 502 `DUYFIX temporarily unavailable`. The exact upstream error could not be determined from the original message.
-
-The new gateway v0.2 **bundles** the three existing PowerShell source files at Cloudflare deploy time by using Wrangler Text module imports (`[[rules]]` in `wrangler.toml`). The Worker no longer fetches GitHub at request time. This avoids dependency on GitHub connectivity when a customer runs the tool.
-
-- `deployment/cloudflare/worker.js` imports the existing `DuyFix.ps1`, `DuyFix.PhoneActivation.ps1`, and `DuyFix.Repair.ps1` as text.
-- `wrangler.toml` uses `main = "deployment/cloudflare/worker.js"`, plus a `Text` module rule for `**/*.ps1`.
-- The Worker validates the expected version markers and pinned module URLs before responding.
-- For `/w`, existing pinned module URL strings are rewritten to `https://duyfix.duy-munn.workers.dev/phone` and `/repair` based on the request origin.
-- If the GitHub source scripts are changed later, the gateway fails closed when its version or pin checks no longer match. Review and update the gateway release separately.
-
-## Cloudflare deployment
-
-The Cloudflare project `duyfix` has already been connected to the GitHub repository `duymunn/DUYFIX`. Keep the Cloudflare settings:
-
-| Cloudflare build setting | Value |
+| Route | Delivered script |
 |---|---|
-| GitHub repository | `duymunn/DUYFIX` |
-| Production branch | `main` |
-| Build command | Leave empty |
-| Deploy command | `npx wrangler deploy` |
-| Root directory | Repository root |
+| `/w` | `DuyFix.ps1` v2.3.1 (entrypoint; pinned module URLs rewritten to same Worker origin) |
+| `/phone` | `DuyFix.PhoneActivation.ps1` v2.2.1 |
+| `/repair` | `DuyFix.Repair.ps1` v2.0 |
+| `/convert` | `DuyFix.OfficeConvert.ps1` v1.1.0 |
+| `/version` | `DUYFIX 2.3.1 \| Cloudflare bundled gateway \| v0.4-office-convert` |
 
-Cloudflare should automatically create a new build for commits on `main`. Go to **Workers & Pages -> duyfix -> Deployments** to verify all build stages are green. If the latest commit is not deployed, check the Cloudflare build settings / trigger the deployment.
+## Cloudflare settings
 
-## Verification (in this order)
+- GitHub: `duymunn/DUYFIX`, branch `main`.
+- Root directory: repository root.
+- Build command: **empty**.
+- Deploy command: `npx wrangler deploy`.
+- `wrangler.toml` imports `deployment/cloudflare/worker.js` and Text modules for `*.ps1`.
+- No Cloudflare API token or Office license data is required to serve the Worker.
 
-1. Open `https://duyfix.duy-munn.workers.dev/version` — must return `DUYFIX 2.2.1 | Cloudflare bundled gateway`. If it still says `Cloudflare gateway test`, Cloudflare has not deployed the new Worker yet.
-2. Open `https://duyfix.duy-munn.workers.dev/w` — must return PowerShell text beginning with `# DUYFIX-PS1: 2.2.1` and contain rewritten module links under this Worker host. Do not execute yet.
-3. Open `/phone` and `/repair` using the same hostname — the source must begin with `# DUYFIX-PHONE: 2.2.1` and `# DUYFIX-REPAIR: 2.0`, respectively.
-4. From Administrator PowerShell/CMD on a lab machine, run read-only diagnostic mode first:
+## Verification
 
-   `powershell -nop -c "& ([scriptblock]::Create((irm 'https://duyfix.duy-munn.workers.dev/w'))) -Mode '--dry-run'"`
+After GitHub commits are pushed, wait until Cloudflare **Workers & Pages → duyfix → Deployments** shows a successful deployment for the new commit. Refresh the dashboard if it still shows a previous release.
 
-5. Only after these checks, run menu mode on a test machine with the appropriate license:
+1. Check `/version` — it must contain the exact build marker `v0.4-office-convert`.
+2. Check `/w` — the first line must be `# DUYFIX-PS1: 2.3.1` and the `/convert` link must point to the same Worker hostname.
+3. Check `/convert` — the first line must be `# DUYFIX-OFFICE-CONVERT: 1.1.0`.
+4. Check `/phone` and `/repair` version markers before allowing customer use.
+5. Run read-only mode on an authorized test PC:
 
-   `powershell -nop -c "iex(irm https://duyfix.duy-munn.workers.dev/w)"`
+       powershell -nop -c "& ([scriptblock]::Create((irm 'https://duyfix.duy-munn.workers.dev/w'))) -Mode '--dry-run'"
 
-Do not ask customers to change commands until deployment and test-machine checks succeed.
+6. Only then run `powershell -nop -c "iex(irm https://duyfix.duy-munn.workers.dev/w)"` on a test machine. Office Convert requires explicit preview, proper licensing and multiple confirmations before any change.
 
-## Safety
+## Important
 
-- GitHub DUYFIX v2.2.1 continues to work using the existing original command. Its three PowerShell runtime source files and `DuyFix.cmd` have **not** been changed for Cloudflare.
-- Cloudflare distribution hides the GitHub link from the short command but does not protect the PowerShell source from inspection.
-- The existing phone activation module already contains a credential in source. Packaging the same file into Cloudflare **does not make that credential secure**; any recipient of the PowerShell code can inspect it. Do not add further secrets.
-- Lock down Cloudflare account access and use MFA. A Worker deployment can affect every client using its URL.
-
-## Rollback
-
-Use the existing GitHub URL if Cloudflare is unavailable:
-
-   `powershell -nop -c "iex (irm https://raw.githubusercontent.com/duymunn/DUYFIX/main/DuyFix.ps1)"`
+- An Office SKU migration through Microsoft Office Deployment Tool can uninstall/replace the current suite and may require downloading several GB. It is NOT a simple activation, and no license rights are created by changing editions.
+- Never run the Office Convert apply action on a customer machine before verifying backups, Outlook data, entitlement, and installation media.
+- The Worker source contains scripts readable by clients; it is **not** a secret vault. It does not protect any credentials embedded in older modules.
+- If the gateway is outdated or unavailable, keep using the previously validated GitHub release rather than bypassing version checks.
+- To revert Cloudflare, use Cloudflare's Deployment Rollback to a verified version; do not silently alter license scripts.
