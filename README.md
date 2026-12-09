@@ -1,3 +1,36 @@
+# DUYFIX v2.3.1 — Change Office Volume - Retail
+
+Menu **3** hiện là `Change Office Volume - Retail`, thay cho `Windows Repair` ở menu chính. Các mục Windows Active (1), Office Active (2), Office Repair (4), 5–7 giữ nguyên.
+
+Đây là **thay SKU/kênh cài đặt Office Click-to-Run bằng Microsoft Office Deployment Tool**, không phải tạo key, chuyển quyền cấp phép, kích hoạt trái phép hoặc sao chép cơ chế sửa license của C2R-R2V-AIO.
+
+### Lựa chọn (mục 3)
+
+1. Office LTSC Professional Plus **2021 Volume** — `ProPlus2021Volume` / `PerpetualVL2021`
+2. Office Home & Business **2024 Retail** — `HomeBusiness2024Retail` / `Current`
+3. Office LTSC Professional Plus **2024 Volume** — `ProPlus2024Volume` / `PerpetualVL2024`
+4. Office Professional Plus **2024 Retail** — `ProPlus2024Retail` / `Current` — ODT nhận diện ID này, nhưng phải có giấy phép/entitlement phù hợp; **không đồng nghĩa Microsoft bán SKU Retail này đại trà**.
+
+Office Home & Business 2024 **Volume (LTSC)** không có trong danh sách ODT chính thức, do đó không được hiển thị như một phiên bản Volume có thể cài.
+
+### Biện pháp bảo vệ
+
+- Chỉ làm việc khi xác định được đúng **một bộ Office Click-to-Run** thuộc allowlist, không tự sửa Microsoft 365/Visio/Project hoặc máy có nhiều SKU.
+- Giữ nguyên kiến trúc Office (32/64-bit) và ngôn ngữ; dùng XML cấu hình ODT được tạo bằng DOM.
+- Hiển thị cấu hình và cho phép **review-only**; khi thực thi phải có quyền Administrator, đóng các ứng dụng Office, ODT `setup.exe` có chữ ký số Microsoft, và hai lần xác nhận rõ ràng.
+- **Tải trước bộ cài đích** bằng `ODT /download`, kiểm tra dữ liệu đã tải, rồi mới `ODT /configure`. Nếu tải lỗi, không gỡ Office cũ.
+- ODT có thể gỡ bản đang có và làm mất kích hoạt; cần lưu Outlook PST và tài liệu quan trọng trước khi thao tác. SKU mới vẫn cần license hợp lệ.
+- Chỉ thông báo chuyển xong nếu registry Click-to-Run có ProductReleaseId của SKU đích; chưa xác minh trạng thái kích hoạt là Licensed.
+
+**Không thay đổi luồng API PITVN hoặc logic Windows/Office Active đang dùng.** Module: [`DuyFix.OfficeConvert.ps1`](DuyFix.OfficeConvert.ps1). Giao diện Cloudflare: `/w` (DUYFIX 2.3.1), `/convert` (Office Convert 1.1.0).
+
+Tài liệu: [ODT product IDs](https://learn.microsoft.com/en-us/previous-versions/troubleshoot/microsoft-365/microsoft-365-apps/office-suite-problems/product-ids-supported-office-deployment-click-to-run), [Deploy LTSC 2024](https://learn.microsoft.com/en-us/office/ltsc/2024/deploy), [Deploy LTSC 2021](https://learn.microsoft.com/en-us/office/ltsc/2021/deploy).
+
+**Kiểm thử:** Đã rà soát mã và bộ lọc tĩnh; chưa thực hiện gỡ/cài Office trên máy Windows thật. Hãy kiểm tra trên máy thử nghiệm có giấy phép và bản sao lưu trước khi dùng cho khách.
+
+---
+
+## Lịch sử trước v2.3.1
 # DUYFIX v2.2.1 — Windows Active key and IID display
 
 Chỉ thay đổi hai dòng hiển thị của Windows Active (giữ nguyên quy trình kích hoạt):
