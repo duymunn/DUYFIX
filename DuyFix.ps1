@@ -1,4 +1,4 @@
-# DUYFIX-PS1: 2.2.1
+# DUYFIX-PS1: 2.3.0
 # Windows activation diagnostic and voluntary PITVN API connectivity/CID test.
 # --dry-run, --api-test, --cid-test and --self-test are read-only.
 # Menu 1-2 handle licensed activation. Menu 3-4 run repair options with confirmation.
@@ -289,15 +289,25 @@ function Invoke-RepairModule([string]$Category) {
     & ([scriptblock]::Create($source)) -Category $Category
 }
 
+function Invoke-OfficeConvert {
+    Write-Host '[LOADING] Change Office Volume - Retail'
+    $url = 'https://raw.githubusercontent.com/duymunn/DUYFIX/09c86870a7a3d3276f6e0aaa733c340c75187ddd/DuyFix.OfficeConvert.ps1'
+    $source = (Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 30 -ErrorAction Stop).Content
+    if (-not $source.StartsWith('# DUYFIX-OFFICE-CONVERT: 1.0.0')) {
+        throw 'Module Office Convert khong dung phien ban. Dung lai.'
+    }
+    & ([scriptblock]::Create($source))
+}
+
 function Show-MainMenu {
     while ($true) {
         Clear-Host
         Write-Host '=============================================='
-        Write-Host '                DUYFIX v2.2.1'
+        Write-Host '                DUYFIX v2.3.0'
         Write-Host '=============================================='
         Write-Host '1. Windows Active'
         Write-Host '2. Office Active'
-        Write-Host '3. Windows Repair'
+        Write-Host '3. Change Office Volume - Retail'
         Write-Host '4. Office Repair'
         Write-Host '5. Gỡ Office (chọn bản giữ / bản xóa)'
         Write-Host '6. Gỡ WPS Office [TAM DUNG]'
@@ -310,7 +320,7 @@ function Show-MainMenu {
         switch ($choice) {
             '1' { Invoke-PhoneActivation -Product 'Windows' }
             '2' { Invoke-PhoneActivation -Product 'Office' }
-            '3' { Invoke-RepairModule -Category 'Windows' }
+            '3' { Invoke-OfficeConvert }
             '4' { Invoke-RepairModule -Category 'Office' }
             '5' {
                 Write-Host 'GỠ MICROSOFT OFFICE'
@@ -346,7 +356,7 @@ function Show-MainMenu {
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     Write-Host '=========================================='
-    Write-Host '       DUYFIX v2.2.1'
+    Write-Host '       DUYFIX v2.3.0'
     Write-Host '=========================================='
     Write-Host ''
 
