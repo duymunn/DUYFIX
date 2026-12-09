@@ -1,7 +1,7 @@
-# DUYFIX-PS1: 2.3.0
+# DUYFIX-PS1: 2.3.1
 # Windows activation diagnostic and voluntary PITVN API connectivity/CID test.
 # --dry-run, --api-test, --cid-test and --self-test are read-only.
-# Menu 1-2 handle licensed activation. Menu 3-4 run repair options with confirmation.
+# Menu 1-2: activation. Menu 3: Office SKU migration. Menu 4: Office Repair.
 param(
     [ValidateSet('--menu','--dry-run','--api-test','--cid-test','--self-test')]
     [string]$Mode = '--menu'
@@ -291,9 +291,9 @@ function Invoke-RepairModule([string]$Category) {
 
 function Invoke-OfficeConvert {
     Write-Host '[LOADING] Change Office Volume - Retail'
-    $url = 'https://raw.githubusercontent.com/duymunn/DUYFIX/09c86870a7a3d3276f6e0aaa733c340c75187ddd/DuyFix.OfficeConvert.ps1'
+    $url = 'https://raw.githubusercontent.com/duymunn/DUYFIX/8214a038db5fbe0ba787c8ac58e32188e949dbe5/DuyFix.OfficeConvert.ps1'
     $source = (Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 30 -ErrorAction Stop).Content
-    if (-not $source.StartsWith('# DUYFIX-OFFICE-CONVERT: 1.0.0')) {
+    if (-not $source.StartsWith('# DUYFIX-OFFICE-CONVERT: 1.1.0')) {
         throw 'Module Office Convert khong dung phien ban. Dung lai.'
     }
     & ([scriptblock]::Create($source))
@@ -303,7 +303,7 @@ function Show-MainMenu {
     while ($true) {
         Clear-Host
         Write-Host '=============================================='
-        Write-Host '                DUYFIX v2.3.0'
+        Write-Host '                DUYFIX v2.3.1'
         Write-Host '=============================================='
         Write-Host '1. Windows Active'
         Write-Host '2. Office Active'
@@ -356,7 +356,7 @@ function Show-MainMenu {
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     Write-Host '=========================================='
-    Write-Host '       DUYFIX v2.3.0'
+    Write-Host '       DUYFIX v2.3.1'
     Write-Host '=========================================='
     Write-Host ''
 
