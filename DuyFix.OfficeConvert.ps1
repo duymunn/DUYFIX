@@ -1,6 +1,6 @@
-# DUYFIX-OFFICE-CONVERT: 1.0.0
+# DUYFIX-OFFICE-CONVERT: 1.1.0
 # Replace an eligible Office Click-to-Run suite using the official ODT.
-# No key bypass, no unauthorized activation, no automatic Office removal.
+# No activation bypass. Existing Office is replaced only after explicit confirmations.
 param([switch]$DryRun)
 
 $ErrorActionPreference = 'Stop'
@@ -9,7 +9,7 @@ $Targets = @(
     [pscustomobject]@{ Number='1'; Name='Office LTSC Professional Plus 2021 Volume'; Id='ProPlus2021Volume'; Channel='PerpetualVL2021'; Kind='Volume' },
     [pscustomobject]@{ Number='2'; Name='Office Home & Business 2024 Retail'; Id='HomeBusiness2024Retail'; Channel='Current'; Kind='Retail' },
     [pscustomobject]@{ Number='3'; Name='Office LTSC Professional Plus 2024 Volume'; Id='ProPlus2024Volume'; Channel='PerpetualVL2024'; Kind='Volume' },
-    [pscustomobject]@{ Number='4'; Name='Office Professional 2021 Retail'; Id='Professional2021Retail'; Channel='Current'; Kind='Retail' }
+    [pscustomobject]@{ Number='4'; Name='Office Professional Plus 2024 Retail (license required)'; Id='ProPlus2024Retail'; Channel='Current'; Kind='Retail' }
 )
 
 # A deliberately conservative allowlist for an existing single C2R suite.
@@ -19,7 +19,7 @@ $SupportedSources = @(
     'ProPlus2021Retail', 'ProPlus2021Volume',
     'Professional2021Retail', 'HomeBusiness2021Retail', 'HomeStudent2021Retail',
     'ProPlus2024Volume', 'Standard2024Volume', 'Standard2021Volume',
-    'HomeBusiness2024Retail', 'Home2024Retail'
+    'HomeBusiness2024Retail', 'Home2024Retail', 'Professional2024Retail', 'ProPlus2024Retail'
 )
 
 function Get-OfficeC2RState {
@@ -161,6 +161,10 @@ function Invoke-OfficeChange {
         Write-Host '[LICENSE] Chi dung neu khach co quyen su dung Office LTSC Volume (MAK/KMS hop le).'
     } else {
         Write-Host '[LICENSE] Retail can key/tai khoan Microsoft co quyen su dung phien ban duoc chon.'
+        if ($chosen.Id -eq 'ProPlus2024Retail') {
+            Write-Host '[NOTE] ProPlus2024Retail la ODT Product ID, KHONG dam bao co license Retail ban le.'
+            Write-Host '[NOTE] Kiem tra dung SKU/quyen su dung truoc khi thay Office cu.'
+        }
     }
     Write-Host ''
     Write-Host '[ODT CONFIGURATION PREVIEW]'
@@ -203,8 +207,24 @@ function Invoke-OfficeChange {
     [void](New-Item -Path $directory -ItemType Directory -Force -ErrorAction Stop)
     try {
         $xmlPath = Join-Path $directory 'office-convert.xml'
+        $sourcePath = Join-Path $directory 'office-files'
+        [void](New-Item -Path $sourcePath -ItemType Directory -Force -ErrorAction Stop)
+        # Stage the complete destination installation before removing Office.
+        # This prevents a failed CDN download from removing the existing suite.
+        $addNode = $config.SelectSingleNode('/Configuration/Add')
+        $addNode.SetAttribute('SourcePath', $sourcePath)
         $config.Save($xmlPath)
-        Write-Host '[ODT] Dang chuyen Office bang cong cu Microsoft...'
+        Write-Host '[ODT] Dang tai Office dich truoc (chua thay doi Office cu)...'
+        & $odt /download $xmlPath
+        $downloadExit = $LASTEXITCODE
+        if ($downloadExit -ne 0) {
+            throw ('Tai bo cai Office that bai (ODT exit ' + $downloadExit + '). Office cu duoc giu nguyen.')
+        }
+        $downloaded = @(Get-ChildItem -LiteralPath $sourcePath -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1)
+        if ($downloaded.Count -eq 0) {
+            throw 'Khong xac nhan duoc file Office da tai. Dung lai, Office cu duoc giu nguyen.'
+        }
+        Write-Host '[OK] Da tai bo cai Office dich. Dang thay bo Office theo xac nhan...'
         & $odt /configure $xmlPath
         $code = $LASTEXITCODE
         if ($code -ne 0) {
