@@ -1,3 +1,25 @@
+# DUYFIX v2.4.0 — Menu mới và nhiều API Key PITVN
+
+## Thay đổi
+
+- **Menu chính mới**: nhóm theo KÍCH HOẠT / OFFICE / DỌN DẸP / CÀI ĐẶT, có màu, đầu menu hiện phiên bản Windows, trạng thái `[ĐÃ KÍCH HOẠT]` / `[CHƯA KÍCH HOẠT]` và số API Key đã lưu. Lỗi tải module không còn làm thoát cả tool.
+- **[1] [2] thông báo rõ ràng**: mỗi bước một dòng `[n/5]` tiếng Việt, kết quả cuối là một khung:
+  - `[ THÀNH CÔNG ]` chỉ khi Windows/Office đã được kiểm tra lại là Licensed.
+  - `[ ĐÃ KÍCH HOẠT ]` khi máy đã Licensed từ trước.
+  - `[ THẤT BẠI ]` kèm bước bị dừng, lý do và gợi ý xử lý; output gốc của slmgr/ospp hiện mờ phía trên.
+- **Nhiều API Key PITVN**, tự chuyển key:
+  - Thứ tự dùng: key đã lưu trên máy (theo thứ tự trong menu 8) → biến môi trường `DUYFIX_PITVN_API_KEYS` (nhiều key, cách nhau `;`) / `DUYFIX_PITVN_API_KEY` → key mặc định.
+  - Chuyển sang key tiếp theo khi HTTP 401/402/403/429 hoặc máy chủ báo quota/credit/key hết hạn. Lỗi khác (IID sai, lỗi 5xx, mất mạng) thì **dừng**, không đốt lượt của key khác.
+  - Hết sạch key: tool hỏi nhập key khác ngay tại chỗ và hỏi có lưu không.
+- **Menu [8] Quản lý API Key**: thêm một hoặc nhiều key một lần (dán cách nhau `;` hoặc `,`), xoá, đưa key lên đầu, xoá tất cả. Key được mã hoá DPAPI theo tài khoản Windows tại `%LOCALAPPDATA%\DUYFIX\pitvn-keys.dat`, chỉ hiện dạng `pk_****abcd`.
+
+Module: `DuyFix.PhoneActivation.ps1` 2.4.0 (pin `d6b4dc8`), `DuyFix.ps1` 2.4.0 (pin `3bc622c`), Worker `v0.5-multi-apikey`.
+
+**Kiểm thử:** parse PowerShell không lỗi; logic xoay key, lưu/xoá key và hiển thị menu đã chạy thử với pwsh 7 và server giả lập (429/401/200 không có CID/400). **Chưa chạy trên Windows thật** (PowerShell 5.1, slmgr/ospp).
+
+---
+
+## Lịch sử trước v2.4.0
 # DUYFIX v2.3.1 — Change Office Volume - Retail
 
 Menu **3** hiện là `Change Office Volume - Retail`, thay cho `Windows Repair` ở menu chính. Các mục Windows Active (1), Office Active (2), Office Repair (4), 5–7 giữ nguyên.

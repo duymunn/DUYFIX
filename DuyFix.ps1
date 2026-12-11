@@ -1,7 +1,7 @@
-# DUYFIX-PS1: 2.3.1
+# DUYFIX-PS1: 2.4.0
 # Windows activation diagnostic and voluntary PITVN API connectivity/CID test.
 # --dry-run, --api-test, --cid-test and --self-test are read-only.
-# Menu 1-2: activation. Menu 3: Office SKU migration. Menu 4: Office Repair.
+# Menu 1-2: activation (multiple PITVN API keys). Menu 8: API key manager. Menu 3: Office SKU migration. Menu 4: Office Repair.
 param(
     [ValidateSet('--menu','--dry-run','--api-test','--cid-test','--self-test')]
     [string]$Mode = '--menu'
@@ -267,13 +267,13 @@ function Show-OfficeLicenses {
 }
 
 function Invoke-PhoneActivation([string]$Product) {
-    $label = if ($Product -eq 'Windows') { 'WINDOWS ACTIVE' } else { 'OFFICE ACTIVE' }
+    $label = if ($Product -eq 'Windows') { 'Kích hoạt Windows' } else { 'Kích hoạt Office' }
     # Show immediate feedback; the module prints the only banner once loaded.
-    Write-Host ('[LOADING] ' + $label + ' - dang nap chuong trinh...')
+    if ($Product -ne 'Keys') { Write-Host ('  Đang tải module ' + $label + '...') -ForegroundColor DarkGray }
     # Load the reviewed module at a fixed commit, then invoke with explicit product.
-    $url = 'https://raw.githubusercontent.com/duymunn/DUYFIX/59bfbba26d7b62e6e4667b3f736212eaa045dcb9/DuyFix.PhoneActivation.ps1'
+    $url = 'https://raw.githubusercontent.com/duymunn/DUYFIX/d6b4dc800915b0a536949baaa8d69ea7549b189f/DuyFix.PhoneActivation.ps1'
     $source = (Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 30 -ErrorAction Stop).Content
-    if (-not $source.StartsWith('# DUYFIX-PHONE: 2.2.1')) {
+    if (-not $source.StartsWith('# DUYFIX-PHONE: 2.4.0')) {
         throw 'Phien ban PhoneActivation khong dung; dung lai.'
     }
     & ([scriptblock]::Create($source)) -Product $Product
@@ -299,66 +299,136 @@ function Invoke-OfficeConvert {
     & ([scriptblock]::Create($source))
 }
 
+function Get-MenuWindowsStatus {
+    # Fast, read-only status line for the menu header.
+    try {
+        $caption = [string](Get-CimInstance -ClassName Win32_OperatingSystem -Property Caption -ErrorAction Stop).Caption
+        $caption = $caption -replace '^Microsoft\s+', ''
+        $query = "ApplicationID = '$WindowsApplicationId' AND PartialProductKey IS NOT NULL"
+        $items = @(Get-CimInstance -ClassName SoftwareLicensingProduct -Filter $query -Property @('Name','LicenseStatus','LicenseIsAddon') -ErrorAction Stop |
+            Where-Object { $_.Name -like 'Windows*' -and -not $_.LicenseIsAddon })
+        $ok = @($items | Where-Object { $_.LicenseStatus -eq 1 }).Count -gt 0
+        return [pscustomobject]@{ Text = $caption; Licensed = $ok }
+    } catch {
+        return [pscustomobject]@{ Text = 'Windows'; Licensed = $null }
+    }
+}
+
+function Get-SavedApiKeyCount {
+    $path = Join-Path $env:LOCALAPPDATA 'DUYFIX\pitvn-keys.dat'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return 0 }
+    return @([IO.File]::ReadAllLines($path) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count
+}
+
+function Write-MenuItem([string]$Key, [string]$Text, [string]$Note = '', [switch]$Disabled) {
+    if ($Disabled) {
+        Write-Host ('    [{0}]  {1}' -f $Key, $Text) -NoNewline -ForegroundColor DarkGray
+        Write-Host ('  ' + $Note) -ForegroundColor DarkGray
+        return
+    }
+    Write-Host '    [' -NoNewline -ForegroundColor DarkGray
+    Write-Host $Key -NoNewline -ForegroundColor Yellow
+    Write-Host ']  ' -NoNewline -ForegroundColor DarkGray
+    Write-Host $Text -NoNewline -ForegroundColor White
+    if ($Note) { Write-Host ('  ' + $Note) -ForegroundColor DarkGray } else { Write-Host '' }
+}
+
+function Write-MenuGroup([string]$Title) {
+    Write-Host ''
+    Write-Host ('  ' + $Title) -ForegroundColor Cyan
+}
+
 function Show-MainMenu {
     while ($true) {
         Clear-Host
-        Write-Host '=============================================='
-        Write-Host '                DUYFIX v2.3.1'
-        Write-Host '=============================================='
-        Write-Host '1. Windows Active'
-        Write-Host '2. Office Active'
-        Write-Host '3. Change Office Volume - Retail'
-        Write-Host '4. Office Repair'
-        Write-Host '5. Gỡ Office (chọn bản giữ / bản xóa)'
-        Write-Host '6. Gỡ WPS Office [TAM DUNG]'
-        Write-Host '7. Gỡ phần mềm 360 [TAM DUNG]'
-        Write-Host '0. Thoát'
-        Write-Host '=============================================='
-        $choice = Read-Host 'Chọn chức năng'
+        $win = Get-MenuWindowsStatus
+        $keyCount = Get-SavedApiKeyCount
+        $line = '  ' + ('=' * 54)
+        Write-Host $line -ForegroundColor DarkCyan
+        Write-Host '     DUYFIX v2.4.0   |   Công cụ hỗ trợ Windows & Office' -ForegroundColor Cyan
+        Write-Host $line -ForegroundColor DarkCyan
+        Write-Host '   Máy    : ' -NoNewline -ForegroundColor DarkGray
+        Write-Host $win.Text -NoNewline
+        if ($win.Licensed -eq $true) { Write-Host '  [ĐÃ KÍCH HOẠT]' -ForegroundColor Green }
+        elseif ($win.Licensed -eq $false) { Write-Host '  [CHƯA KÍCH HOẠT]' -ForegroundColor Red }
+        else { Write-Host '' }
+        Write-Host '   API Key: ' -NoNewline -ForegroundColor DarkGray
+        if ($keyCount -gt 0) { Write-Host ($keyCount.ToString() + ' key đã lưu + key mặc định (tự chuyển khi hết lượt)') }
+        else { Write-Host 'key mặc định  (thêm key tại mục 8)' }
+
+        Write-MenuGroup 'KÍCH HOẠT'
+        Write-MenuItem '1' 'Kích hoạt Windows' '(Retail, qua CID)'
+        Write-MenuItem '2' 'Kích hoạt Office' '(Retail / MAK, qua CID)'
+        Write-MenuGroup 'OFFICE'
+        Write-MenuItem '3' 'Đổi Office Volume <-> Retail' '(ODT)'
+        Write-MenuItem '4' 'Sửa lỗi Office (Office Repair)'
+        Write-MenuItem '5' 'Gỡ Office' '(chọn bản giữ / bản xoá)'
+        Write-MenuGroup 'DỌN DẸP'
+        Write-MenuItem '6' 'Gỡ WPS Office' '[tạm dừng]' -Disabled
+        Write-MenuItem '7' 'Gỡ phần mềm 360' '[tạm dừng]' -Disabled
+        Write-MenuGroup 'CÀI ĐẶT'
+        Write-MenuItem '8' 'Quản lý API Key PITVN' '(thêm nhiều key)'
+        Write-MenuItem '0' 'Thoát'
+        Write-Host ''
+        Write-Host $line -ForegroundColor DarkCyan
+        $choice = (Read-Host '  Nhập số chức năng').Trim()
         if ($choice -eq '0') { return }
         Clear-Host
-        switch ($choice) {
-            '1' { Invoke-PhoneActivation -Product 'Windows' }
-            '2' { Invoke-PhoneActivation -Product 'Office' }
-            '3' { Invoke-OfficeConvert }
-            '4' { Invoke-RepairModule -Category 'Office' }
-            '5' {
-                Write-Host 'GỠ MICROSOFT OFFICE'
-                $apps = @(Show-Programs -Category 'Office')
-                if ($apps.Count -gt 0) {
-                    Write-Host ''
-                    Write-Host 'Chọn số bản muốn gỡ; ALL để chọn toàn bộ; 0 để giữ nguyên.'
-                    $select = (Read-Host 'Lựa chọn').Trim()
-                    if ($select -eq '0' -or $select -eq '') {
-                        Write-Host '[KEEP] Giữ lại toàn bộ.'
-                    } elseif ($select -ieq 'ALL') {
-                        Write-Host '[PREVIEW] Đã chọn tất cả bản Office liệt kê.'
-                    } else {
-                        $idx = 0
-                        if ([int]::TryParse($select, [ref]$idx) -and $idx -ge 1 -and $idx -le $apps.Count) {
-                            Write-Host ('[PREVIEW] Đã chọn: ' + $apps[$idx - 1].Name)
+        $pauseAfter = $true
+        try {
+            switch ($choice) {
+                '1' { Invoke-PhoneActivation -Product 'Windows' }
+                '2' { Invoke-PhoneActivation -Product 'Office' }
+                '3' { Invoke-OfficeConvert }
+                '4' { Invoke-RepairModule -Category 'Office' }
+                '5' {
+                    Write-Host 'GỠ MICROSOFT OFFICE'
+                    $apps = @(Show-Programs -Category 'Office')
+                    if ($apps.Count -gt 0) {
+                        Write-Host ''
+                        Write-Host 'Chọn số bản muốn gỡ; ALL để chọn toàn bộ; 0 để giữ nguyên.'
+                        $select = (Read-Host 'Lựa chọn').Trim()
+                        if ($select -eq '0' -or $select -eq '') {
+                            Write-Host '[KEEP] Giữ lại toàn bộ.'
+                        } elseif ($select -ieq 'ALL') {
+                            Write-Host '[PREVIEW] Đã chọn tất cả bản Office liệt kê.'
                         } else {
-                            Write-Host '[CANCEL] Lựa chọn không hợp lệ.'
+                            $idx = 0
+                            if ([int]::TryParse($select, [ref]$idx) -and $idx -ge 1 -and $idx -le $apps.Count) {
+                                Write-Host ('[PREVIEW] Đã chọn: ' + $apps[$idx - 1].Name)
+                            } else {
+                                Write-Host '[CANCEL] Lựa chọn không hợp lệ.'
+                            }
                         }
+                        Write-Host '[INFO] Chưa thực thi gỡ cài đặt. Đây là chế độ chọn trước.'
                     }
-                    Write-Host '[INFO] Chưa thực thi gỡ cài đặt. Đây là chế độ chọn trước.'
                 }
+                '6' { Write-Host '  Chức năng gỡ WPS đang tạm dừng.' -ForegroundColor Yellow }
+                '7' { Write-Host '  Chức năng gỡ 360 đang tạm dừng.' -ForegroundColor Yellow }
+                '8' { Invoke-PhoneActivation -Product 'Keys'; $pauseAfter = $false }
+                default { Write-Host '  Vui lòng nhập số từ 0 đến 8.' -ForegroundColor Yellow }
             }
-            '6' { Write-Host '[PAUSED] Chuc nang go WPS dang tam dung.' }
-            '7' { Write-Host '[PAUSED] Chuc nang go 360 dang tam dung.' }
-            default { Write-Host '[ERROR] Vui lòng chọn từ 0 đến 7.' }
+        } catch {
+            # Keep the menu alive if a module cannot be loaded.
+            Write-Host ('  [LỖI] ' + $_.Exception.Message) -ForegroundColor Red
         }
-        Write-Host ''
-        Wait-ForBack
+        if ($pauseAfter) {
+            Write-Host ''
+            Wait-ForBack
+        }
     }
 }
 
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    Write-Host '=========================================='
-    Write-Host '       DUYFIX v2.3.1'
-    Write-Host '=========================================='
-    Write-Host ''
+    try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
+
+    if ($Mode -ne '--menu') {
+        Write-Host '=========================================='
+        Write-Host '       DUYFIX v2.4.0'
+        Write-Host '=========================================='
+        Write-Host ''
+    }
 
     if ($Mode -eq '--self-test') {
         Write-Host '[OK] Script parsed and started successfully.'

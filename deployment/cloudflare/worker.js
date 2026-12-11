@@ -1,22 +1,22 @@
-// DUYFIX 2.2.1 | Cloudflare Worker delivery gateway v0.4
+// DUYFIX 2.4.0 | Cloudflare Worker delivery gateway v0.5
 // PowerShell sources are bundled at deploy time, not fetched over HTTP at runtime.
 import mainScript from "../../DuyFix.ps1";
 import phoneScript from "../../DuyFix.PhoneActivation.ps1";
 import repairScript from "../../DuyFix.Repair.ps1";
 import convertScript from "../../DuyFix.OfficeConvert.ps1";
 
-const GATEWAY_BUILD = "v0.4-office-convert";
+const GATEWAY_BUILD = "v0.5-multi-apikey";
 const REDUNDANT_DRY_RUN_LINE = "[DONE] DRY RUN - NO SYSTEM CHANGES, NO PITVN REQUESTS.";
 
 const RELEASE = Object.freeze({
-  main: { marker: "# DUYFIX-PS1: 2.3.1", code: mainScript },
-  phone: { marker: "# DUYFIX-PHONE: 2.2.1", code: phoneScript },
+  main: { marker: "# DUYFIX-PS1: 2.4.0", code: mainScript },
+  phone: { marker: "# DUYFIX-PHONE: 2.4.0", code: phoneScript },
   repair: { marker: "# DUYFIX-REPAIR: 2.0", code: repairScript },
   convert: { marker: "# DUYFIX-OFFICE-CONVERT: 1.1.0", code: convertScript },
 });
 
 const PINNED_URLS = Object.freeze({
-  phone: "https://raw.githubusercontent.com/duymunn/DUYFIX/59bfbba26d7b62e6e4667b3f736212eaa045dcb9/DuyFix.PhoneActivation.ps1",
+  phone: "https://raw.githubusercontent.com/duymunn/DUYFIX/d6b4dc800915b0a536949baaa8d69ea7549b189f/DuyFix.PhoneActivation.ps1",
   repair: "https://raw.githubusercontent.com/duymunn/DUYFIX/3eeee9cac9ee8631cdab2d241083207a896fb8f2/DuyFix.Repair.ps1",
   convert: "https://raw.githubusercontent.com/duymunn/DUYFIX/8214a038db5fbe0ba787c8ac58e32188e949dbe5/DuyFix.OfficeConvert.ps1",
 });
@@ -43,12 +43,12 @@ function checkScripts() {
     !RELEASE.repair.code.startsWith(RELEASE.repair.marker) ||
     !RELEASE.convert.code.startsWith(RELEASE.convert.marker)
   ) {
-    return "Version mismatch: reviewed DUYFIX 2.2.1 sources required";
+    return "Version mismatch: reviewed DUYFIX 2.4.0 sources required";
   }
   // Main script must contain each pinned module URL exactly once.
   for (const url of Object.values(PINNED_URLS)) {
     if (mainScript.split(url).length !== 2) {
-      return "Module pin mismatch: reviewed DUYFIX 2.2.1 sources required";
+      return "Module pin mismatch: reviewed DUYFIX 2.4.0 sources required";
     }
   }
   return null;
@@ -68,7 +68,7 @@ export default {
     const error = checkScripts();
     if (error) return reply(error, 503);
     if (pathname === "/version") {
-      return reply("DUYFIX 2.3.1 | Cloudflare bundled gateway | " + GATEWAY_BUILD);
+      return reply("DUYFIX 2.4.0 | Cloudflare bundled gateway | " + GATEWAY_BUILD);
     }
 
     const codes = {
