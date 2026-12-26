@@ -1,3 +1,19 @@
+# DUYFIX v2.3.2 — Windows Active: key OEM/BIOS và Windows không phải tiếng Anh
+
+- **Windows tiếng Trung và ngôn ngữ khác:** đọc Installation ID từ WMI (`OfflineInstallationId`) thay vì tìm nhãn tiếng Anh trong `slmgr /dti`. Thông báo của module và menu dùng chữ không dấu để console không hiện ô vuông.
+- **Kênh key:** nhận Retail, OEM (`OEM_DM`, `OEM_COA`, `OEM_SLP`) và MAK. KMS không dùng luồng CID.
+- **Thứ tự chọn key:** key đã cài → key OEM trong BIOS (chỉ khi trùng edition) → hỏi nhập key. Key mặc định của bộ cài chỉ được thử `/ato` (giấy phép số). Nếu key `OEM_DM` đang cài khác key BIOS của máy (ổ đĩa clone), dùng key BIOS.
+- **Key OEM** thử `/ato` trước; nếu lỗi, KTV chọn lấy CID, nhập key khác hoặc quay lại.
+- `/dti`, `/atp`, `/ato` chạy đúng ActivationID của key đã chọn.
+
+Module `DuyFix.PhoneActivation.ps1` 2.3.0. Luồng Office Active không đổi.
+
+**Kiểm thử:** mô phỏng 15 tình huống bằng PowerShell 7 với dịch vụ cấp phép giả lập. **Chưa chạy trên máy Windows thật.**
+
+**Phát hành:** các file ghim nhau theo commit SHA, nên merge vào `main` bằng *merge commit*, không dùng squash/rebase.
+
+---
+
 # DUYFIX v2.3.1 — Change Office Volume - Retail
 
 Menu **3** hiện là `Change Office Volume - Retail`, thay cho `Windows Repair` ở menu chính. Các mục Windows Active (1), Office Active (2), Office Repair (4), 5–7 giữ nguyên.
