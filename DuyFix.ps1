@@ -1,4 +1,4 @@
-# DUYFIX-PS1: 2.3.1
+# DUYFIX-PS1: 2.3.4
 # Windows activation diagnostic and voluntary PITVN API connectivity/CID test.
 # --dry-run, --api-test, --cid-test and --self-test are read-only.
 # Menu 1-2: activation. Menu 3: Office SKU migration. Menu 4: Office Repair.
@@ -229,7 +229,7 @@ function Select-Programs([string]$Category) {
 }
 
 function Wait-ForBack {
-    [void](Read-Host 'Nhấn Enter để quay lại menu')
+    [void](Read-Host 'Nhan Enter de quay lai menu')
 }
 
 function Show-Programs([string]$Category) {
@@ -271,9 +271,9 @@ function Invoke-PhoneActivation([string]$Product) {
     # Show immediate feedback; the module prints the only banner once loaded.
     Write-Host ('[LOADING] ' + $label + ' - dang nap chuong trinh...')
     # Load the reviewed module at a fixed commit, then invoke with explicit product.
-    $url = 'https://raw.githubusercontent.com/duymunn/DUYFIX/59bfbba26d7b62e6e4667b3f736212eaa045dcb9/DuyFix.PhoneActivation.ps1'
+    $url = 'https://raw.githubusercontent.com/duymunn/DUYFIX/f245b9686fb8c01a541cea1159c4ade5b1e31347/DuyFix.PhoneActivation.ps1'
     $source = (Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 30 -ErrorAction Stop).Content
-    if (-not $source.StartsWith('# DUYFIX-PHONE: 2.2.1')) {
+    if (-not $source.StartsWith('# DUYFIX-PHONE: 2.3.2')) {
         throw 'Phien ban PhoneActivation khong dung; dung lai.'
     }
     & ([scriptblock]::Create($source)) -Product $Product
@@ -303,18 +303,18 @@ function Show-MainMenu {
     while ($true) {
         Clear-Host
         Write-Host '=============================================='
-        Write-Host '                DUYFIX v2.3.1'
+        Write-Host '                DUYFIX v2.3.4'
         Write-Host '=============================================='
         Write-Host '1. Windows Active'
         Write-Host '2. Office Active'
         Write-Host '3. Change Office Volume - Retail'
         Write-Host '4. Office Repair'
-        Write-Host '5. Gỡ Office (chọn bản giữ / bản xóa)'
-        Write-Host '6. Gỡ WPS Office [TAM DUNG]'
-        Write-Host '7. Gỡ phần mềm 360 [TAM DUNG]'
-        Write-Host '0. Thoát'
+        Write-Host '5. Go Office (chon ban giu / ban xoa)'
+        Write-Host '6. Go WPS Office [TAM DUNG]'
+        Write-Host '7. Go phan mem 360 [TAM DUNG]'
+        Write-Host '0. Thoat'
         Write-Host '=============================================='
-        $choice = Read-Host 'Chọn chức năng'
+        $choice = Read-Host 'Chon chuc nang'
         if ($choice -eq '0') { return }
         Clear-Host
         switch ($choice) {
@@ -346,7 +346,7 @@ function Show-MainMenu {
             }
             '6' { Write-Host '[PAUSED] Chuc nang go WPS dang tam dung.' }
             '7' { Write-Host '[PAUSED] Chuc nang go 360 dang tam dung.' }
-            default { Write-Host '[ERROR] Vui lòng chọn từ 0 đến 7.' }
+            default { Write-Host '[ERROR] Vui long chon tu 0 den 7.' }
         }
         Write-Host ''
         Wait-ForBack
@@ -356,7 +356,7 @@ function Show-MainMenu {
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     Write-Host '=========================================='
-    Write-Host '       DUYFIX v2.3.1'
+    Write-Host '       DUYFIX v2.3.4'
     Write-Host '=========================================='
     Write-Host ''
 

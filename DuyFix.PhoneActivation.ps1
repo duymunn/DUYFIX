@@ -1,7 +1,8 @@
-# DUYFIX-PHONE: 2.2.1
-# Windows / Office Retail phone activation with an existing licensed key.
-# The tool may install a user-supplied Retail key only with confirmation.
-# Windows Active uses the configured four-step phone activation workflow.
+# DUYFIX-PHONE: 2.3.2
+# Windows (Retail/OEM/MAK) and Office phone activation with a licensed key.
+# A user-supplied key is installed only with confirmation. The PC's own firmware
+# OEM key may be installed automatically when it matches the Windows edition.
+# Keep console text ASCII: East Asian consoles cannot render Vietnamese diacritics.
 param(
     [ValidateSet('Windows','Office')]
     [string]$Product = 'Windows'
@@ -9,7 +10,16 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ApiUrl = 'https://tritran.pitvncommunity.com/api/cid'
+# PITVN API keys in order of use, for both Windows and Office. When one is used up
+# or rejected, the next is tried automatically. Add key 2 on its own line below.
+$ApiKeys = @(
+    'pk_sH7CrNn75rbMwAccW9rLIb6CEhvLY1LfYFzW3wMb_kw'
+)
 $WindowsAppId = '55c92734-d682-4d71-983e-d6ec3f16059f'
+$ProductKeyPattern = '^[A-Z0-9]{5}(-[A-Z0-9]{5}){4}$'
+# Microsoft setup default keys (Pro, Home, Home SL, Education, Enterprise).
+# They only activate online through an existing digital license, never by phone.
+$GenericKeyLastFive = @('3V66T','8HVX7','6F4BT','7CFBY','8HV2C')
 
 function Test-Admin {
     $p = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -33,12 +43,15 @@ function Convert-ValidIid([string]$Value) {
     return $digits
 }
 
-function Get-IidFromText([string]$Text) {
+function Get-IidFromText {
+    param([string]$Text, [switch]$AnyLabel)
+    # -AnyLabel accepts localized labels: any line that ends with a 45-90 digit ID.
+    $label = if ($AnyLabel) { '^.*?' } else { '^[ \t]*Installation[ \t]+ID[ \t]*:[ \t]*' }
     # Wrap the FINAL pipeline in @(...). Without this, one matching IID is
     # returned as a scalar string, and indexing [0] selects just one digit.
     $candidates = @(
         foreach ($line in ($Text -split '\r?\n')) {
-            $m = [regex]::Match($line, '^[ \t]*Installation[ \t]+ID[ \t]*:[ \t]*([0-9][0-9 \-]*)[ \t]*$', 'IgnoreCase')
+            $m = [regex]::Match($line, ($label + '([0-9][0-9 \-]*)[ \t]*$'), 'IgnoreCase')
             if ($m.Success) {
                 $candidate = Convert-ValidIid $m.Groups[1].Value
                 if ($candidate) { $candidate }
@@ -47,7 +60,7 @@ function Get-IidFromText([string]$Text) {
     )
     $ids = @($candidates | Select-Object -Unique)
     if ($ids.Count -ne 1) {
-        throw 'Không đọc được duy nhất một Installation ID. Vui lòng kiểm tra kích hoạt thủ công.'
+        throw 'Khong doc duoc duy nhat mot Installation ID. Vui long kiem tra kich hoat thu cong.'
     }
     $iid = [string]$ids[0]
     if ($iid -notmatch '^[0-9]{45,90}$') {
@@ -144,7 +157,7 @@ function Get-ConfirmationId([string]$Iid) {
                 $response = $_.Exception.Response
                 if ($null -ne $response) {
                     $status = [int]$response.StatusCode
-                    throw ('PITVN API trả về HTTP ' + $status + '. Kiểm tra API Key, quyền truy cập hoặc hạn mức.')
+                    throw ('PITVN API tra ve HTTP ' + $status + '. Kiem tra API Key, quyen truy cap hoac han muc.')
                 }
                 throw 'Khong the goi PITVN API (mang, TLS hoac timeout).'
             }
@@ -257,69 +270,101 @@ function Get-CidServerMessage {
     return $message.Trim()
 }
 
+function Test-ApiKeyUnavailable([object]$Code, [string]$Message) {
+    # True only when this API key is used up or rejected. Problems with the IID
+    # itself (e.g. "Exceeded IID") must not spend a request on the next key.
+    if ($Code -in @(401, 402, 403, 429)) { return $true }
+    $patterns = @(
+        'quota|credit|balance|insufficient|rate.?limit|daily.?limit|too many requests'
+        'limit (was |has been )?(reached|exceeded)'
+        '(api.?key|token).{0,30}(expired|invalid|revoked|disabled|exhausted)'
+        '(expired|invalid|revoked|disabled).{0,20}(api.?key|token)'
+        'h\u1EBFt (l\u01B0\u1EE3t|h\u1EA1n)|het (luot|han)'
+    )
+    return ($Message -match ('(?i)(' + ($patterns -join '|') + ')'))
+}
+
+function Invoke-CidApi([string]$Iid, [string]$ApiKey) {
+    # One request with one key. Cid is $null on failure.
+    $result = [pscustomobject]@{ Cid = $null; Code = $null; Message = $null }
+    $rawBody = $null
+    try {
+        $body = @{ iid = $Iid } | ConvertTo-Json -Compress
+        $headers = @{ Authorization = ('Bearer ' + $ApiKey) }
+        $reply = Invoke-RestMethod -Uri $ApiUrl -Method Post -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 45 -ErrorAction Stop
+        $result.Code = 200
+        $cid = [string]$reply.cid
+        if ($cid -match '^(?:[0-9]{48}|[0-9]{54})$') {
+            $result.Cid = $cid
+            return $result
+        }
+        # Some gateways report an exhausted key as HTTP 200 with an error body.
+        $rawBody = if ($reply -is [string]) { $reply } else { $reply | ConvertTo-Json -Compress -Depth 4 }
+    } catch {
+        $failure = $_
+        $response = $failure.Exception.Response
+        if ($null -eq $response) {
+            $result.Message = $failure.Exception.Message
+            return $result
+        }
+        try { $result.Code = [int]$response.StatusCode } catch { }
+        # PowerShell has normally consumed the stream already and kept the body here.
+        if ($failure.ErrorDetails) { $rawBody = [string]$failure.ErrorDetails.Message }
+        if (-not $rawBody) {
+            try {
+                $reader = New-Object System.IO.StreamReader($response.GetResponseStream())
+                try { $rawBody = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            } catch {
+                # Diagnostic parsing must not hide the original HTTP failure.
+            }
+        }
+    }
+    $result.Message = Get-CidServerMessage -ResponseText $rawBody -Iid $Iid -Token $ApiKey
+    return $result
+}
+
 function Request-PhoneCID([string]$Iid, [int]$Step = 3, [int]$Total = 4) {
     # Block truncated IIDs before any HTTP request; preserve leading zeros.
     if ($Iid -notmatch '^[0-9]{45,90}$') {
         Write-Host ('IID length: ' + $Iid.Length + ' digits')
         throw 'Installation ID is invalid. No CID request was sent.'
     }
-    $apikey = $null
-    $headers = $null
-    $body = $null
     Write-ActivationStage -Step $Step -Total $Total -Message 'Dang chuan bi yeu cau CID'
     Write-Host 'API Key: ****'
-    try {
-    $apikey = 'pk_sH7CrNn75rbMwAccW9rLIb6CEhvLY1LfYFzW3wMb_kw'
-        $body = @{ iid = $Iid } | ConvertTo-Json -Compress
-        $headers = @{ Authorization = ('Bearer ' + $apikey) }
+    Write-Host '       Dang cho he thong tra CID...'
 
-        Write-Host '       Dang cho he thong tra CID...'
-        try {
-            $reply = Invoke-RestMethod -Uri $ApiUrl -Method Post -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 45 -ErrorAction Stop
-        } catch {
-            $failure = $_
-            $code = $null
-            $reason = $null
-            $rawBody = $null
-            if ($null -ne $failure.Exception.Response) {
-                $webResponse = $failure.Exception.Response
-                try {
-                    $code = [int]$webResponse.StatusCode
-                    $reason = [string]$webResponse.StatusDescription
-                    $stream = $webResponse.GetResponseStream()
-                    if ($null -ne $stream) {
-                        $reader = New-Object System.IO.StreamReader($stream)
-                        try { $rawBody = $reader.ReadToEnd() }
-                        finally { $reader.Dispose() }
-                    }
-                } catch {
-                    # Diagnostic parsing must not hide the original HTTP failure.
-                }
-            }
-            if ($null -ne $code) {
-                Write-Host ('[HTTP] ' + $code + ' ' + $reason)
-                $serverMessage = Get-CidServerMessage -ResponseText $rawBody -Iid $Iid -Token $apikey
-                if ($serverMessage) {
-                    Write-Host ('[SERVER RESPONSE] ' + $serverMessage)
-                } else {
-                    Write-Host '[SERVER RESPONSE] No readable error detail returned.'
-                }
-            }
-            # No retries or modification of the Windows Installation ID.
-            throw $failure
+    $keys = @($ApiKeys | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
+    for ($i = 0; $i -lt $keys.Count; $i++) {
+        $result = Invoke-CidApi -Iid $Iid -ApiKey $keys[$i]
+        if ($result.Cid) {
+            Write-Host '[OK] CID da nhan va kiem tra dinh dang'
+            return $result.Cid
         }
 
-        $cid = [string]$reply.cid
-        if ($cid -notmatch '^(?:[0-9]{48}|[0-9]{54})$') {
-            throw 'PITVN did not return a numeric CID of the required length.'
+        if ($null -eq $result.Code) { throw ('Khong ket noi duoc may chu CID: ' + $result.Message) }
+        $detail = if ($result.Message) { $result.Message } else { 'No readable error detail returned.' }
+        Write-Host ('[HTTP] ' + $result.Code)
+        Write-Host ('[SERVER RESPONSE] ' + $detail)
+        if (-not (Test-ApiKeyUnavailable -Code $result.Code -Message $result.Message)) {
+            # The next key would fail the same way; do not spend its quota.
+            throw 'May chu khong tra ve CID hop le.'
         }
-        Write-Host '[OK] CID da nhan va kiem tra dinh dang'
-        return $cid
-    } finally {
-        $apikey = $null
-        $headers = $null
-        $body = $null
+        if ($i + 1 -lt $keys.Count) {
+            Write-Host ('[API] Key {0} het luot hoac bi tu choi; chuyen sang key {1}...' -f ($i + 1), ($i + 2)) -ForegroundColor Yellow
+        }
     }
+    $hint = if ($result.Code -eq 429) { ' HTTP 429: het luot hoac goi qua nhanh; thu lai sau hoac them key.' } else { '' }
+    throw ('Da het API Key kha dung (' + $keys.Count + ' key).' + $hint)
+}
+
+function Get-WindowsKeyChannel([string]$Description) {
+    # Channel tokens in the license description are not localized by Windows.
+    if ($Description -match '(?i)KMS') { return $null }
+    if ($Description -match '(?i)VOLUME_MAK') { return 'MAK' }
+    if ($Description -match '(?i)OEM_DM') { return 'OEM_DM' }
+    if ($Description -match '(?i)OEM') { return 'OEM' }
+    if ($Description -match '(?i)RETAIL') { return 'Retail' }
+    return $null
 }
 
 function Get-WindowsActivationProducts {
@@ -338,87 +383,179 @@ function Get-WindowsLicenseState([string]$ActivationId) {
     return [int]$license.LicenseStatus
 }
 
-function Activate-WindowsRetail {
+function Get-WindowsInstallationId([string]$ActivationId) {
+    # slmgr.vbs prints localized labels (e.g. Chinese Windows), so read the same
+    # value from the licensing service and keep /dti only as a fallback.
+    try {
+        $license = Get-CimInstance -ClassName SoftwareLicensingProduct -Filter ("ID = '" + $ActivationId + "'") -Property @('ID','OfflineInstallationId') -ErrorAction Stop
+        $iid = Convert-ValidIid ([string]$license.OfflineInstallationId)
+        if ($iid) { return $iid }
+    } catch {
+        Write-Host '       Khong doc duoc IID tu WMI; dang thu slmgr /dti...'
+    }
+    $text = Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/dti', $ActivationId)
+    return Get-IidFromText -Text $text -AnyLabel
+}
+
+function Get-WindowsBiosKey {
+    # OEM key stored in firmware (ACPI MSDM). Returns $null when there is none.
+    try {
+        $service = Get-CimInstance -Query 'SELECT * FROM SoftwareLicensingService' -ErrorAction Stop
+        $key = ([string]$service.OA3xOriginalProductKey).Trim().ToUpperInvariant()
+    } catch { return $null }
+    if ($key -notmatch $ProductKeyPattern) { return $null }
+
+    # Description example: "[4.0] CoreSingleLanguage OEM:DM"
+    $edition = $null
+    $m = [regex]::Match([string]$service.OA3xOriginalProductKeyDescription, '\]\s*(\S+)\s+OEM', 'IgnoreCase')
+    if ($m.Success) { $edition = $m.Groups[1].Value }
+    return [pscustomobject]@{ Key = $key; LastFive = $key.Substring(24, 5); Edition = $edition }
+}
+
+function Install-WindowsKey([string]$ProductKey) {
+    # Installs a key and returns its license record; never prints the full key.
+    $lastFive = $ProductKey.Substring(24, 5)
+    try {
+        [void](Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/ipk', $ProductKey))
+    } catch {
+        throw ($_.Exception.Message -replace [regex]::Escape($ProductKey), '[KEY REDACTED]')
+    }
+    $installed = @(Get-WindowsActivationProducts | Where-Object { $_.PartialProductKey -eq $lastFive })
+    if ($installed.Count -ne 1) {
+        throw ('Da chay /ipk nhung khong tim thay duy nhat giay phep Windows co key ' + $lastFive + '.')
+    }
+    if (-not (Get-WindowsKeyChannel $installed[0].Description)) {
+        throw ('Kenh key khong ho tro lay CID: ' + $installed[0].Description)
+    }
+    Write-Host ('[OK] Da cai key ' + $lastFive + ' | ' + (Get-WindowsKeyChannel $installed[0].Description))
+    return $installed[0]
+}
+
+function Read-WindowsKey {
+    # Returns the installed license record, or $null when the technician cancels.
+    $secureKey = Read-Host 'Nhap Product Key Windows - Retail/OEM/MAK (an, Enter de huy)' -AsSecureString
+    if ($null -eq $secureKey -or $secureKey.Length -eq 0) { return $null }
+    $productKey = [pscredential]::new('product', $secureKey).GetNetworkCredential().Password.Trim().ToUpperInvariant()
+    if ($productKey -notmatch $ProductKeyPattern) {
+        Write-Host 'Product Key format: XXXXX-XXXXX-XXXXX-XXXXX-XXXXX'
+        return $null
+    }
+    if ((Read-Host 'Cai key nay vao Windows? Nhap INSTALL') -cne 'INSTALL') { return $null }
+    return Install-WindowsKey -ProductKey $productKey
+}
+
+function Invoke-WindowsOnlineActivation([string]$ActivationId) {
+    # The license state decides the result, not localized slmgr.vbs text.
+    try {
+        $text = Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/ato', $ActivationId)
+    } catch {
+        $text = $_.Exception.Message
+    }
+    if ((Get-WindowsLicenseState -ActivationId $ActivationId) -eq 1) { return $true }
+    $code = [regex]::Match($text, '(?i)0x(?!0{8})[0-9a-f]{8}').Value
+    if ($code) { Write-Host ('       /ato chua thanh cong: ' + $code) }
+    else { Write-Host '       /ato chua thanh cong.' }
+    return $false
+}
+
+function Select-WindowsLicense([object[]]$Products) {
+    # Pick the license to activate: installed key, then firmware key, then manual entry.
+    $pending = @($Products | Where-Object { Get-WindowsKeyChannel $_.Description })
+    if ($pending.Count -gt 1) {
+        Write-Host (Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/dli'))
+        throw 'Co nhieu key Windows chua kich hoat; khong tu chon.'
+    }
+    $target = if ($pending.Count -eq 1) { $pending[0] } else { $null }
+    if ($target -and $target.PartialProductKey -in $GenericKeyLastFive) {
+        Write-Host ('[INFO] Key ' + $target.PartialProductKey + ' la key mac dinh cua bo cai; dang thu giay phep so (/ato)...')
+        if (Invoke-WindowsOnlineActivation -ActivationId ([string]$target.ID)) { return $target }
+        $target = $null
+    }
+
+    # An OEM_DM key is only valid on the board that carries it. A cloned disk
+    # brings the source PC's key, so prefer this PC's own firmware key.
+    if ($null -eq $target -or (Get-WindowsKeyChannel $target.Description) -eq 'OEM_DM') {
+        $bios = Get-WindowsBiosKey
+        if ($bios -and ($null -eq $target -or $bios.LastFive -ne $target.PartialProductKey)) {
+            $edition = [string](Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue).EditionID
+            Write-Host ('[INFO] Key OEM trong BIOS: ' + $bios.LastFive + ' | ' + $bios.Edition)
+            if ($bios.Edition -and $bios.Edition -ieq $edition) {
+                try { return Install-WindowsKey -ProductKey $bios.Key }
+                catch { Write-Host ('[WARN] Khong cai duoc key BIOS: ' + $_.Exception.Message) }
+            } else {
+                Write-Host ('[SKIP] Key BIOS khong khop phien ban Windows dang cai (' + $edition + ').')
+            }
+        }
+    }
+    if ($target) { return $target }
+
+    Write-Host '[INFO] Chua co key Windows dung de kich hoat.'
+    return Read-WindowsKey
+}
+
+function Activate-Windows {
     Show-ActivationBanner -Name 'WINDOWS ACTIVE'
     Write-ActivationStage -Step 1 -Total 5 -Message 'Dang kiem tra giay phep Windows'
     $products = @(Get-WindowsActivationProducts)
-    if (@($products | Where-Object { $_.LicenseStatus -eq 1 }).Count -gt 0) {
-        Write-Host ('[OK] Windows da kich hoat | Key : ' + ($products | Where-Object { $_.LicenseStatus -eq 1 } | Select-Object -First 1).PartialProductKey) -ForegroundColor Green
+    $licensed = @($products | Where-Object { $_.LicenseStatus -eq 1 })
+    if ($licensed.Count -gt 0) {
+        Write-Host ('[OK] Windows da kich hoat | Key : ' + $licensed[0].PartialProductKey) -ForegroundColor Green
         return
     }
 
-    $pending = @($products | Where-Object { $_.LicenseStatus -ne 1 -and $_.Description -match '(?i)RETAIL' -and $_.Description -notmatch '(?i)VOLUME|MAK|KMS' })
-    if ($pending.Count -eq 0) {
-        Write-Host 'No Windows Retail product key is installed.'
-        $secureKey = Read-Host 'Enter Retail product key (hidden)' -AsSecureString
-        if ($secureKey.Length -eq 0) { return }
-        $credential = [pscredential]::new('product', $secureKey)
-        $productKey = $credential.GetNetworkCredential().Password.Trim().ToUpperInvariant()
-        if ($productKey -notmatch '^[A-Z0-9]{5}(-[A-Z0-9]{5}){4}$') {
-            Write-Host 'Product Key format: XXXXX-XXXXX-XXXXX-XXXXX-XXXXX'
-            return
-        }
-        if ((Read-Host 'Install this key into Windows? Type INSTALL') -cne 'INSTALL') { return }
-        $lastFive = $productKey.Substring(24, 5)
-        try {
-            $result = Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/ipk', $productKey)
-            Write-Host (($result -replace [regex]::Escape($productKey), '[KEY REDACTED]').Trim())
-        } finally {
-            $productKey = $null
-            $credential = $null
-            $secureKey = $null
-        }
-        $products = @(Get-WindowsActivationProducts)
-        if (@($products | Where-Object { $_.LicenseStatus -eq 1 }).Count -gt 0) {
-            Write-Host 'Windows reports LicenseStatus=1.'
-            return
-        }
-        $pending = @($products | Where-Object {
-            $_.LicenseStatus -ne 1 -and
-            $_.Description -match '(?i)RETAIL' -and
-            $_.Description -notmatch '(?i)VOLUME|MAK|KMS'
-        })
-        $matching = @($pending | Where-Object { $_.PartialProductKey -eq $lastFive })
-        if ($matching.Count -eq 1) { $pending = $matching }
-    }
+    $target = Select-WindowsLicense -Products $products
+    if ($null -eq $target) { return }
+    $channel = Get-WindowsKeyChannel $target.Description
+    Write-Host ('[OK] Windows ' + $channel + ' | Key : ' + $target.PartialProductKey)
 
-    if ($pending.Count -ne 1) {
-        Write-Host (Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/dli'))
-        return
-    }
-
-    Write-Host ('[OK] Windows Retail | Key : ' + $pending[0].PartialProductKey)
     Write-ActivationStage -Step 2 -Total 5 -Message 'Dang chuan bi dich vu'
     Start-WindowsActivationServices
 
+    # OEM keys normally activate online; only spend a CID request if that fails.
+    while ($channel -like 'OEM*') {
+        Write-Host '       Key OEM: dang thu kich hoat online (/ato)...'
+        if (Invoke-WindowsOnlineActivation -ActivationId ([string]$target.ID)) {
+            Write-Host '[SUCCESS] Windows: Licensed' -ForegroundColor Green
+            return
+        }
+        $choice = (Read-Host 'Enter = lay CID | K = nhap key khac | 0 = quay lai').Trim()
+        if ($choice -eq '0') { return }
+        if ($choice -ne 'K') { break }
+        $target = Read-WindowsKey
+        if ($null -eq $target) { return }
+        $channel = Get-WindowsKeyChannel $target.Description
+    }
+
+    # Installing a key can activate Windows immediately (digital license).
+    $activationId = [string]$target.ID
+    if ((Get-WindowsLicenseState -ActivationId $activationId) -eq 1) {
+        Write-Host '[SUCCESS] Windows: Licensed' -ForegroundColor Green
+        return
+    }
+
     Write-ActivationStage -Step 3 -Total 5 -Message 'Dang lay Installation ID'
-    $iidOutput = Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/dti')
-    $iid = Get-IidFromText $iidOutput
+    $iid = Get-WindowsInstallationId -ActivationId $activationId
     Write-Host ('[OK] IID: ' + $iid)
 
-    # [3] PITVN IID -> CID
+    # [4] PITVN IID -> CID
     $cid = Request-PhoneCID -Iid $iid -Step 4 -Total 5
 
     Write-ActivationStage -Step 5 -Total 5 -Message 'Dang nap CID va xac minh'
-    $atp = Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/atp', $cid)
-    if ($atp -match '(?im)^\s*(?:Error:|ERROR CODE:)') {
+    # A rejected CID makes slmgr.vbs exit non-zero, which Invoke-Cscript throws on.
+    $atp = Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/atp', $cid, $activationId)
+    if ($atp -match '(?i)0x(?!0{8})[0-9a-f]{8}') {
         Write-Host $atp.Trim()
         return
     }
 
     # /ato requests online activation. Skip it if /atp has already licensed Windows.
-    $licenseStatus = Get-WindowsLicenseState -ActivationId ([string]$pending[0].ID)
-    if ($licenseStatus -ne 1) {
+    $isLicensed = (Get-WindowsLicenseState -ActivationId $activationId) -eq 1
+    if (-not $isLicensed) {
         Write-Host '       Chua Licensed sau CID; dang thu /ato...'
-        $ato = Invoke-Cscript -Path "$env:windir\System32\slmgr.vbs" -Arguments @('/ato')
-        if ($ato -match '(?im)^\s*(?:Error:|ERROR CODE:)') {
-            Write-Host $ato.Trim()
-            return
-        }
-        $licenseStatus = Get-WindowsLicenseState -ActivationId ([string]$pending[0].ID)
+        $isLicensed = Invoke-WindowsOnlineActivation -ActivationId $activationId
     }
 
-    if ($licenseStatus -eq 1) {
+    if ($isLicensed) {
         Write-Host '[SUCCESS] Windows: Licensed' -ForegroundColor Green
     } else {
         Write-Host '[NOT LICENSED] Windows chua bao LicenseStatus = 1.'
@@ -466,6 +603,46 @@ function Get-OfficeRecords([string]$Ospp) {
     }
 }
 
+function Invoke-VNextDiag([string]$Path) {
+    # Microsoft's read-only diagnostic, in a child process because it is a script file.
+    $ErrorActionPreference = 'Continue'
+    return (& "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $Path -action list 2>$null | Out-String)
+}
+
+function Get-OfficeAccountLicenses([string[]]$Scripts) {
+    # Licenses tied to a Microsoft account/device (vNext) never appear in /dstatus.
+    $names = @(
+        foreach ($folder in @($Scripts | ForEach-Object { Split-Path -Parent $_ } | Select-Object -Unique)) {
+            $diag = Join-Path $folder 'vNextDiag.ps1'
+            if (-not (Test-Path -LiteralPath $diag -PathType Leaf)) { continue }
+            try { $text = Invoke-VNextDiag -Path $diag } catch { continue }
+            foreach ($entry in ($text -split '\}')) {
+                if ($entry -notmatch '(?i)"LicenseSta(?:te|tus)"\s*:\s*"Licensed"') { continue }
+                $product = [regex]::Match($entry, '(?i)"Product"\s*:\s*"([^"]+)"').Groups[1].Value
+                if ($product -match '(?i)(Visio|Project)') { continue }
+                if ($product) { $product } else { 'Microsoft Office' }
+            }
+        }
+    )
+    return @($names | Select-Object -Unique)
+}
+
+function Find-OfficeLicensePatch([string[]]$Scripts) {
+    # A non-Microsoft sppc.dll inside Office makes Word/Excel report "activated"
+    # although Windows holds no license. Read-only check; nothing is removed.
+    foreach ($folder in @($Scripts | ForEach-Object { Split-Path -Parent $_ } | Select-Object -Unique)) {
+        $parent = Split-Path -Parent $folder
+        foreach ($relative in @('root\vfs\System','root\vfs\SystemX86','vfs\System','vfs\SystemX86')) {
+            $dll = Join-Path (Join-Path $parent $relative) 'sppc.dll'
+            if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) { continue }
+            $signature = Get-AuthenticodeSignature -LiteralPath $dll -ErrorAction SilentlyContinue
+            if ($signature.Status -eq 'Valid' -and $signature.SignerCertificate.Subject -match '(?i)Microsoft') { continue }
+            return $dll
+        }
+    }
+    return $null
+}
+
 function Activate-OfficeRetail {
     Show-ActivationBanner -Name 'OFFICE ACTIVE'
     Write-ActivationStage -Step 1 -Total 4 -Message 'Dang tim va kiem tra giay phep Office'
@@ -487,12 +664,47 @@ function Activate-OfficeRetail {
     # installed Retail/MAK product key. That is NOT a second Office install.
     # Ignore Grace and other non-target products when choosing an IID.
     # Keep OOB_GRACE as a valid *status* for an installed Retail key.
+    # Several OSPP.VBS copies read the same license store, so the same key can be
+    # reported once per copy; compare by SKU and key, not by script path.
     $candidates = @($records | Where-Object {
         $_.Description -match '(?i)(RETAIL|VOLUME_MAK)' -and
         $_.Description -notmatch '(?i)(KMS|GRACE)' -and
         $_.Name -notmatch '(?i)(Visio|Project|_Grace)' -and
         $_.LastFive -match '^[A-Z0-9]{5}$'
-    } | Sort-Object Sku, Ospp -Unique)
+    } | Sort-Object Sku, LastFive -Unique)
+
+    $pending = @($candidates | Where-Object { $_.Status -notmatch '(?i)---LICENSED---' })
+
+    # Office may already be licensed through another channel (KMS, another key or a
+    # Microsoft account) while an old unactivated key is still installed.
+    $activeLicenses = @(
+        $records | Where-Object {
+            $_.Status -match '(?i)---LICENSED---' -and $_.Name -notmatch '(?i)(Visio|Project)'
+        } | Sort-Object Sku, LastFive -Unique |
+            ForEach-Object { '{0} | {1} | *****{2}' -f $_.Name, $_.Description, $_.LastFive }
+        Get-OfficeAccountLicenses -Scripts $scripts | ForEach-Object { $_ + ' | Tai khoan Microsoft' }
+    )
+    $patch = $null
+    if ($activeLicenses.Count -gt 0) {
+        foreach ($name in $activeLicenses) {
+            Write-Host ('[OK] Office da kich hoat | ' + $name) -ForegroundColor Green
+        }
+        if ($pending.Count -eq 0) { return }
+    } elseif ($pending.Count -gt 0) {
+        $patch = Find-OfficeLicensePatch -Scripts $scripts
+        if ($patch) {
+            Write-Host '[CHECK] Windows chua ghi nhan license Office nao.' -ForegroundColor Yellow
+            Write-Host '        Word/Excel co the van hien da kich hoat do file khong phai cua Microsoft:'
+            Write-Host ('        ' + $patch)
+        }
+    }
+    if ($activeLicenses.Count -gt 0 -or $patch) {
+        foreach ($item in $pending) {
+            Write-Host ('[INFO] Key chua kich hoat con trong may: {0} | *****{1}' -f $item.Name, $item.LastFive)
+        }
+        # Do not spend a CID request unless the technician asks for it.
+        if ((Read-Host 'Enter = quay lai | T = van kich hoat key nay').Trim() -ne 'T') { return }
+    }
 
     # A non-Retail channel is NOT evidence that the user has no key.
     # Show the actual OSPP status instead of requesting a replacement key.
@@ -502,12 +714,6 @@ function Activate-OfficeRetail {
             $status = Invoke-Cscript -Path $script -Arguments @('/dstatus')
             Write-Host $status.Trim()
         }
-        return
-    }
-
-    $pending = @($candidates | Where-Object { $_.Status -notmatch '(?i)---LICENSED---' })
-    if ($pending.Count -eq 0) {
-        Write-Host 'Office license status: LICENSED.'
         return
     }
 
@@ -581,7 +787,7 @@ function Activate-OfficeRetail {
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     if (-not (Test-Admin)) { throw 'Hay mo CMD bang Run as administrator.' }
-    if ($Product -eq 'Windows') { Activate-WindowsRetail }
+    if ($Product -eq 'Windows') { Activate-Windows }
     else { Activate-OfficeRetail }
 } catch {
     if ($script:ActivationStage) {

@@ -1,3 +1,41 @@
+# DUYFIX v2.3.4 — Nhận diện Office đã kích hoạt
+
+- Office Active kiểm tra mọi license Office trước khi lấy CID: Retail, MAK, KMS (`ospp.vbs /dstatus`) và license theo tài khoản Microsoft (`vNextDiag.ps1`).
+- Office đã kích hoạt nhưng máy còn key cũ: báo đã kích hoạt, liệt kê key cũ, chỉ lấy CID nếu KTV chọn `T`.
+- Windows không ghi nhận license nào nhưng thư mục Office có `sppc.dll` không phải của Microsoft: báo `[CHECK]`, không tự lấy CID, không xoá file.
+- Một key chỉ hiện một lần dù máy có nhiều file `OSPP.VBS`.
+
+**Kiểm thử:** 14 tình huống Office giả lập. Chưa chạy trên máy Windows thật.
+
+---
+
+# DUYFIX v2.3.3 — Tự chuyển API Key khi hết lượt
+
+- API key đặt sẵn trong danh sách `$ApiKeys` ở đầu `DuyFix.PhoneActivation.ps1`, dùng chung cho Windows và Office. Không có menu quản lý key và không hỏi KTV.
+- Key 1 hết lượt hoặc bị từ chối (HTTP 401/402/403/429, hoặc máy chủ báo hết quota/hết hạn) thì tự dùng key 2, rồi các key sau.
+- Lỗi khác (IID bị từ chối, lỗi máy chủ, mất mạng) thì dừng, không gọi key tiếp theo.
+- Thêm key 2: thêm một dòng vào `$ApiKeys`, merge vào `main`, Cloudflare `/w` sẽ dùng ngay. `DuyFix.cmd` và link GitHub raw chỉ nhận key mới sau khi ghim lại commit SHA.
+
+**Kiểm thử:** 11 tình huống với máy chủ HTTP giả lập. Chưa thử với phản hồi hết lượt thật của PITVN.
+
+---
+
+# DUYFIX v2.3.2 — Windows Active: key OEM/BIOS và Windows không phải tiếng Anh
+
+- **Windows tiếng Trung và ngôn ngữ khác:** đọc Installation ID từ WMI (`OfflineInstallationId`) thay vì tìm nhãn tiếng Anh trong `slmgr /dti`. Thông báo của module và menu dùng chữ không dấu để console không hiện ô vuông.
+- **Kênh key:** nhận Retail, OEM (`OEM_DM`, `OEM_COA`, `OEM_SLP`) và MAK. KMS không dùng luồng CID.
+- **Thứ tự chọn key:** key đã cài → key OEM trong BIOS (chỉ khi trùng edition) → hỏi nhập key. Key mặc định của bộ cài chỉ được thử `/ato` (giấy phép số). Nếu key `OEM_DM` đang cài khác key BIOS của máy (ổ đĩa clone), dùng key BIOS.
+- **Key OEM** thử `/ato` trước; nếu lỗi, KTV chọn lấy CID, nhập key khác hoặc quay lại.
+- `/dti`, `/atp`, `/ato` chạy đúng ActivationID của key đã chọn.
+
+Module `DuyFix.PhoneActivation.ps1` 2.3.0. Luồng Office Active không đổi.
+
+**Kiểm thử:** mô phỏng 15 tình huống bằng PowerShell 7 với dịch vụ cấp phép giả lập. **Chưa chạy trên máy Windows thật.**
+
+**Phát hành:** các file ghim nhau theo commit SHA, nên merge vào `main` bằng *merge commit*, không dùng squash/rebase.
+
+---
+
 # DUYFIX v2.3.1 — Change Office Volume - Retail
 
 Menu **3** hiện là `Change Office Volume - Retail`, thay cho `Windows Repair` ở menu chính. Các mục Windows Active (1), Office Active (2), Office Repair (4), 5–7 giữ nguyên.
