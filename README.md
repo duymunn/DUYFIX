@@ -1,3 +1,14 @@
+# DUYFIX v2.3.3 — Tự chuyển API Key khi hết lượt
+
+- API key đặt sẵn trong danh sách `$ApiKeys` ở đầu `DuyFix.PhoneActivation.ps1`, dùng chung cho Windows và Office. Không có menu quản lý key và không hỏi KTV.
+- Key 1 hết lượt hoặc bị từ chối (HTTP 401/402/403/429, hoặc máy chủ báo hết quota/hết hạn) thì tự dùng key 2, rồi các key sau.
+- Lỗi khác (IID bị từ chối, lỗi máy chủ, mất mạng) thì dừng, không gọi key tiếp theo.
+- Thêm key 2: thêm một dòng vào `$ApiKeys`, merge vào `main`, Cloudflare `/w` sẽ dùng ngay. `DuyFix.cmd` và link GitHub raw chỉ nhận key mới sau khi ghim lại commit SHA.
+
+**Kiểm thử:** 11 tình huống với máy chủ HTTP giả lập. Chưa thử với phản hồi hết lượt thật của PITVN.
+
+---
+
 # DUYFIX v2.3.2 — Windows Active: key OEM/BIOS và Windows không phải tiếng Anh
 
 - **Windows tiếng Trung và ngôn ngữ khác:** đọc Installation ID từ WMI (`OfflineInstallationId`) thay vì tìm nhãn tiếng Anh trong `slmgr /dti`. Thông báo của module và menu dùng chữ không dấu để console không hiện ô vuông.
