@@ -1,4 +1,4 @@
-# DUYFIX-PHONE: 2.3.0
+# DUYFIX-PHONE: 2.3.1
 # Windows (Retail/OEM/MAK) and Office phone activation with a licensed key.
 # A user-supplied key is installed only with confirmation. The PC's own firmware
 # OEM key may be installed automatically when it matches the Windows edition.
@@ -10,6 +10,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ApiUrl = 'https://tritran.pitvncommunity.com/api/cid'
+# PITVN API keys in order of use, for both Windows and Office. When one is used up
+# or rejected, the next is tried automatically. Add key 2 on its own line below.
+$ApiKeys = @(
+    'pk_sH7CrNn75rbMwAccW9rLIb6CEhvLY1LfYFzW3wMb_kw'
+)
 $WindowsAppId = '55c92734-d682-4d71-983e-d6ec3f16059f'
 $ProductKeyPattern = '^[A-Z0-9]{5}(-[A-Z0-9]{5}){4}$'
 # Microsoft setup default keys (Pro, Home, Home SL, Education, Enterprise).
@@ -265,69 +270,90 @@ function Get-CidServerMessage {
     return $message.Trim()
 }
 
+function Test-ApiKeyUnavailable([object]$Code, [string]$Message) {
+    # True only when this API key is used up or rejected. Problems with the IID
+    # itself (e.g. "Exceeded IID") must not spend a request on the next key.
+    if ($Code -in @(401, 402, 403, 429)) { return $true }
+    $patterns = @(
+        'quota|credit|balance|insufficient|rate.?limit|daily.?limit|too many requests'
+        'limit (was |has been )?(reached|exceeded)'
+        '(api.?key|token).{0,30}(expired|invalid|revoked|disabled|exhausted)'
+        '(expired|invalid|revoked|disabled).{0,20}(api.?key|token)'
+        'h\u1EBFt (l\u01B0\u1EE3t|h\u1EA1n)|het (luot|han)'
+    )
+    return ($Message -match ('(?i)(' + ($patterns -join '|') + ')'))
+}
+
+function Invoke-CidApi([string]$Iid, [string]$ApiKey) {
+    # One request with one key. Cid is $null on failure.
+    $result = [pscustomobject]@{ Cid = $null; Code = $null; Message = $null }
+    $rawBody = $null
+    try {
+        $body = @{ iid = $Iid } | ConvertTo-Json -Compress
+        $headers = @{ Authorization = ('Bearer ' + $ApiKey) }
+        $reply = Invoke-RestMethod -Uri $ApiUrl -Method Post -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 45 -ErrorAction Stop
+        $result.Code = 200
+        $cid = [string]$reply.cid
+        if ($cid -match '^(?:[0-9]{48}|[0-9]{54})$') {
+            $result.Cid = $cid
+            return $result
+        }
+        # Some gateways report an exhausted key as HTTP 200 with an error body.
+        $rawBody = if ($reply -is [string]) { $reply } else { $reply | ConvertTo-Json -Compress -Depth 4 }
+    } catch {
+        $failure = $_
+        $response = $failure.Exception.Response
+        if ($null -eq $response) {
+            $result.Message = $failure.Exception.Message
+            return $result
+        }
+        try { $result.Code = [int]$response.StatusCode } catch { }
+        # PowerShell has normally consumed the stream already and kept the body here.
+        if ($failure.ErrorDetails) { $rawBody = [string]$failure.ErrorDetails.Message }
+        if (-not $rawBody) {
+            try {
+                $reader = New-Object System.IO.StreamReader($response.GetResponseStream())
+                try { $rawBody = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            } catch {
+                # Diagnostic parsing must not hide the original HTTP failure.
+            }
+        }
+    }
+    $result.Message = Get-CidServerMessage -ResponseText $rawBody -Iid $Iid -Token $ApiKey
+    return $result
+}
+
 function Request-PhoneCID([string]$Iid, [int]$Step = 3, [int]$Total = 4) {
     # Block truncated IIDs before any HTTP request; preserve leading zeros.
     if ($Iid -notmatch '^[0-9]{45,90}$') {
         Write-Host ('IID length: ' + $Iid.Length + ' digits')
         throw 'Installation ID is invalid. No CID request was sent.'
     }
-    $apikey = $null
-    $headers = $null
-    $body = $null
     Write-ActivationStage -Step $Step -Total $Total -Message 'Dang chuan bi yeu cau CID'
     Write-Host 'API Key: ****'
-    try {
-    $apikey = 'pk_sH7CrNn75rbMwAccW9rLIb6CEhvLY1LfYFzW3wMb_kw'
-        $body = @{ iid = $Iid } | ConvertTo-Json -Compress
-        $headers = @{ Authorization = ('Bearer ' + $apikey) }
+    Write-Host '       Dang cho he thong tra CID...'
 
-        Write-Host '       Dang cho he thong tra CID...'
-        try {
-            $reply = Invoke-RestMethod -Uri $ApiUrl -Method Post -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 45 -ErrorAction Stop
-        } catch {
-            $failure = $_
-            $code = $null
-            $reason = $null
-            $rawBody = $null
-            if ($null -ne $failure.Exception.Response) {
-                $webResponse = $failure.Exception.Response
-                try {
-                    $code = [int]$webResponse.StatusCode
-                    $reason = [string]$webResponse.StatusDescription
-                    $stream = $webResponse.GetResponseStream()
-                    if ($null -ne $stream) {
-                        $reader = New-Object System.IO.StreamReader($stream)
-                        try { $rawBody = $reader.ReadToEnd() }
-                        finally { $reader.Dispose() }
-                    }
-                } catch {
-                    # Diagnostic parsing must not hide the original HTTP failure.
-                }
-            }
-            if ($null -ne $code) {
-                Write-Host ('[HTTP] ' + $code + ' ' + $reason)
-                $serverMessage = Get-CidServerMessage -ResponseText $rawBody -Iid $Iid -Token $apikey
-                if ($serverMessage) {
-                    Write-Host ('[SERVER RESPONSE] ' + $serverMessage)
-                } else {
-                    Write-Host '[SERVER RESPONSE] No readable error detail returned.'
-                }
-            }
-            # No retries or modification of the Windows Installation ID.
-            throw $failure
+    $keys = @($ApiKeys | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
+    for ($i = 0; $i -lt $keys.Count; $i++) {
+        $result = Invoke-CidApi -Iid $Iid -ApiKey $keys[$i]
+        if ($result.Cid) {
+            Write-Host '[OK] CID da nhan va kiem tra dinh dang'
+            return $result.Cid
         }
 
-        $cid = [string]$reply.cid
-        if ($cid -notmatch '^(?:[0-9]{48}|[0-9]{54})$') {
-            throw 'PITVN did not return a numeric CID of the required length.'
+        if ($null -eq $result.Code) { throw ('Khong ket noi duoc may chu CID: ' + $result.Message) }
+        $detail = if ($result.Message) { $result.Message } else { 'No readable error detail returned.' }
+        Write-Host ('[HTTP] ' + $result.Code)
+        Write-Host ('[SERVER RESPONSE] ' + $detail)
+        if (-not (Test-ApiKeyUnavailable -Code $result.Code -Message $result.Message)) {
+            # The next key would fail the same way; do not spend its quota.
+            throw 'May chu khong tra ve CID hop le.'
         }
-        Write-Host '[OK] CID da nhan va kiem tra dinh dang'
-        return $cid
-    } finally {
-        $apikey = $null
-        $headers = $null
-        $body = $null
+        if ($i + 1 -lt $keys.Count) {
+            Write-Host ('[API] Key {0} het luot hoac bi tu choi; chuyen sang key {1}...' -f ($i + 1), ($i + 2)) -ForegroundColor Yellow
+        }
     }
+    throw ('Da het API Key kha dung (' + $keys.Count + ' key).')
 }
 
 function Get-WindowsKeyChannel([string]$Description) {
