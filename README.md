@@ -1,3 +1,14 @@
+# DUYFIX v2.3.4 — Nhận diện Office đã kích hoạt
+
+- Office Active kiểm tra mọi license Office trước khi lấy CID: Retail, MAK, KMS (`ospp.vbs /dstatus`) và license theo tài khoản Microsoft (`vNextDiag.ps1`).
+- Office đã kích hoạt nhưng máy còn key cũ: báo đã kích hoạt, liệt kê key cũ, chỉ lấy CID nếu KTV chọn `T`.
+- Windows không ghi nhận license nào nhưng thư mục Office có `sppc.dll` không phải của Microsoft: báo `[CHECK]`, không tự lấy CID, không xoá file.
+- Một key chỉ hiện một lần dù máy có nhiều file `OSPP.VBS`.
+
+**Kiểm thử:** 14 tình huống Office giả lập. Chưa chạy trên máy Windows thật.
+
+---
+
 # DUYFIX v2.3.3 — Tự chuyển API Key khi hết lượt
 
 - API key đặt sẵn trong danh sách `$ApiKeys` ở đầu `DuyFix.PhoneActivation.ps1`, dùng chung cho Windows và Office. Không có menu quản lý key và không hỏi KTV.
