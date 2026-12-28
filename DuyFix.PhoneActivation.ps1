@@ -1,4 +1,4 @@
-# DUYFIX-PHONE: 2.3.1
+# DUYFIX-PHONE: 2.3.2
 # Windows (Retail/OEM/MAK) and Office phone activation with a licensed key.
 # A user-supplied key is installed only with confirmation. The PC's own firmware
 # OEM key may be installed automatically when it matches the Windows edition.
@@ -353,7 +353,8 @@ function Request-PhoneCID([string]$Iid, [int]$Step = 3, [int]$Total = 4) {
             Write-Host ('[API] Key {0} het luot hoac bi tu choi; chuyen sang key {1}...' -f ($i + 1), ($i + 2)) -ForegroundColor Yellow
         }
     }
-    throw ('Da het API Key kha dung (' + $keys.Count + ' key).')
+    $hint = if ($result.Code -eq 429) { ' HTTP 429: het luot hoac goi qua nhanh; thu lai sau hoac them key.' } else { '' }
+    throw ('Da het API Key kha dung (' + $keys.Count + ' key).' + $hint)
 }
 
 function Get-WindowsKeyChannel([string]$Description) {
@@ -602,6 +603,46 @@ function Get-OfficeRecords([string]$Ospp) {
     }
 }
 
+function Invoke-VNextDiag([string]$Path) {
+    # Microsoft's read-only diagnostic, in a child process because it is a script file.
+    $ErrorActionPreference = 'Continue'
+    return (& "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $Path -action list 2>$null | Out-String)
+}
+
+function Get-OfficeAccountLicenses([string[]]$Scripts) {
+    # Licenses tied to a Microsoft account/device (vNext) never appear in /dstatus.
+    $names = @(
+        foreach ($folder in @($Scripts | ForEach-Object { Split-Path -Parent $_ } | Select-Object -Unique)) {
+            $diag = Join-Path $folder 'vNextDiag.ps1'
+            if (-not (Test-Path -LiteralPath $diag -PathType Leaf)) { continue }
+            try { $text = Invoke-VNextDiag -Path $diag } catch { continue }
+            foreach ($entry in ($text -split '\}')) {
+                if ($entry -notmatch '(?i)"LicenseSta(?:te|tus)"\s*:\s*"Licensed"') { continue }
+                $product = [regex]::Match($entry, '(?i)"Product"\s*:\s*"([^"]+)"').Groups[1].Value
+                if ($product -match '(?i)(Visio|Project)') { continue }
+                if ($product) { $product } else { 'Microsoft Office' }
+            }
+        }
+    )
+    return @($names | Select-Object -Unique)
+}
+
+function Find-OfficeLicensePatch([string[]]$Scripts) {
+    # A non-Microsoft sppc.dll inside Office makes Word/Excel report "activated"
+    # although Windows holds no license. Read-only check; nothing is removed.
+    foreach ($folder in @($Scripts | ForEach-Object { Split-Path -Parent $_ } | Select-Object -Unique)) {
+        $parent = Split-Path -Parent $folder
+        foreach ($relative in @('root\vfs\System','root\vfs\SystemX86','vfs\System','vfs\SystemX86')) {
+            $dll = Join-Path (Join-Path $parent $relative) 'sppc.dll'
+            if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) { continue }
+            $signature = Get-AuthenticodeSignature -LiteralPath $dll -ErrorAction SilentlyContinue
+            if ($signature.Status -eq 'Valid' -and $signature.SignerCertificate.Subject -match '(?i)Microsoft') { continue }
+            return $dll
+        }
+    }
+    return $null
+}
+
 function Activate-OfficeRetail {
     Show-ActivationBanner -Name 'OFFICE ACTIVE'
     Write-ActivationStage -Step 1 -Total 4 -Message 'Dang tim va kiem tra giay phep Office'
@@ -623,12 +664,47 @@ function Activate-OfficeRetail {
     # installed Retail/MAK product key. That is NOT a second Office install.
     # Ignore Grace and other non-target products when choosing an IID.
     # Keep OOB_GRACE as a valid *status* for an installed Retail key.
+    # Several OSPP.VBS copies read the same license store, so the same key can be
+    # reported once per copy; compare by SKU and key, not by script path.
     $candidates = @($records | Where-Object {
         $_.Description -match '(?i)(RETAIL|VOLUME_MAK)' -and
         $_.Description -notmatch '(?i)(KMS|GRACE)' -and
         $_.Name -notmatch '(?i)(Visio|Project|_Grace)' -and
         $_.LastFive -match '^[A-Z0-9]{5}$'
-    } | Sort-Object Sku, Ospp -Unique)
+    } | Sort-Object Sku, LastFive -Unique)
+
+    $pending = @($candidates | Where-Object { $_.Status -notmatch '(?i)---LICENSED---' })
+
+    # Office may already be licensed through another channel (KMS, another key or a
+    # Microsoft account) while an old unactivated key is still installed.
+    $activeLicenses = @(
+        $records | Where-Object {
+            $_.Status -match '(?i)---LICENSED---' -and $_.Name -notmatch '(?i)(Visio|Project)'
+        } | Sort-Object Sku, LastFive -Unique |
+            ForEach-Object { '{0} | {1} | *****{2}' -f $_.Name, $_.Description, $_.LastFive }
+        Get-OfficeAccountLicenses -Scripts $scripts | ForEach-Object { $_ + ' | Tai khoan Microsoft' }
+    )
+    $patch = $null
+    if ($activeLicenses.Count -gt 0) {
+        foreach ($name in $activeLicenses) {
+            Write-Host ('[OK] Office da kich hoat | ' + $name) -ForegroundColor Green
+        }
+        if ($pending.Count -eq 0) { return }
+    } elseif ($pending.Count -gt 0) {
+        $patch = Find-OfficeLicensePatch -Scripts $scripts
+        if ($patch) {
+            Write-Host '[CHECK] Windows chua ghi nhan license Office nao.' -ForegroundColor Yellow
+            Write-Host '        Word/Excel co the van hien da kich hoat do file khong phai cua Microsoft:'
+            Write-Host ('        ' + $patch)
+        }
+    }
+    if ($activeLicenses.Count -gt 0 -or $patch) {
+        foreach ($item in $pending) {
+            Write-Host ('[INFO] Key chua kich hoat con trong may: {0} | *****{1}' -f $item.Name, $item.LastFive)
+        }
+        # Do not spend a CID request unless the technician asks for it.
+        if ((Read-Host 'Enter = quay lai | T = van kich hoat key nay').Trim() -ne 'T') { return }
+    }
 
     # A non-Retail channel is NOT evidence that the user has no key.
     # Show the actual OSPP status instead of requesting a replacement key.
@@ -638,12 +714,6 @@ function Activate-OfficeRetail {
             $status = Invoke-Cscript -Path $script -Arguments @('/dstatus')
             Write-Host $status.Trim()
         }
-        return
-    }
-
-    $pending = @($candidates | Where-Object { $_.Status -notmatch '(?i)---LICENSED---' })
-    if ($pending.Count -eq 0) {
-        Write-Host 'Office license status: LICENSED.'
         return
     }
 
