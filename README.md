@@ -1,3 +1,11 @@
+# DUYFIX v2.3.5 — Windows Active lấy CID ngay
+
+- Bỏ bước thử `/ato` trước khi lấy CID và bỏ câu hỏi `Enter / K / 0` với key OEM. Mọi key Retail, OEM, MAK chạy thẳng tới bước lấy CID.
+- Key mặc định của bộ cài không lấy được CID, nên tool chuyển sang key BIOS hoặc hỏi nhập key.
+- `/ato` chỉ còn chạy sau khi nạp CID mà Windows vẫn chưa Licensed.
+
+---
+
 # DUYFIX v2.3.4 — Nhận diện Office đã kích hoạt
 
 - Office Active kiểm tra mọi license Office trước khi lấy CID: Retail, MAK, KMS (`ospp.vbs /dstatus`) và license theo tài khoản Microsoft (`vNextDiag.ps1`).
