@@ -1,4 +1,4 @@
-# DUYFIX-PHONE: 2.3.2
+# DUYFIX-PHONE: 2.3.3
 # Windows (Retail/OEM/MAK) and Office phone activation with a licensed key.
 # A user-supplied key is installed only with confirmation. The PC's own firmware
 # OEM key may be installed automatically when it matches the Windows edition.
@@ -18,7 +18,7 @@ $ApiKeys = @(
 $WindowsAppId = '55c92734-d682-4d71-983e-d6ec3f16059f'
 $ProductKeyPattern = '^[A-Z0-9]{5}(-[A-Z0-9]{5}){4}$'
 # Microsoft setup default keys (Pro, Home, Home SL, Education, Enterprise).
-# They only activate online through an existing digital license, never by phone.
+# They cannot be activated by phone, so they never go to the CID step.
 $GenericKeyLastFive = @('3V66T','8HVX7','6F4BT','7CFBY','8HV2C')
 
 function Test-Admin {
@@ -467,8 +467,7 @@ function Select-WindowsLicense([object[]]$Products) {
     }
     $target = if ($pending.Count -eq 1) { $pending[0] } else { $null }
     if ($target -and $target.PartialProductKey -in $GenericKeyLastFive) {
-        Write-Host ('[INFO] Key ' + $target.PartialProductKey + ' la key mac dinh cua bo cai; dang thu giay phep so (/ato)...')
-        if (Invoke-WindowsOnlineActivation -ActivationId ([string]$target.ID)) { return $target }
+        Write-Host ('[INFO] Key ' + $target.PartialProductKey + ' la key mac dinh cua bo cai, khong lay duoc CID.')
         $target = $null
     }
 
@@ -510,21 +509,6 @@ function Activate-Windows {
 
     Write-ActivationStage -Step 2 -Total 5 -Message 'Dang chuan bi dich vu'
     Start-WindowsActivationServices
-
-    # OEM keys normally activate online; only spend a CID request if that fails.
-    while ($channel -like 'OEM*') {
-        Write-Host '       Key OEM: dang thu kich hoat online (/ato)...'
-        if (Invoke-WindowsOnlineActivation -ActivationId ([string]$target.ID)) {
-            Write-Host '[SUCCESS] Windows: Licensed' -ForegroundColor Green
-            return
-        }
-        $choice = (Read-Host 'Enter = lay CID | K = nhap key khac | 0 = quay lai').Trim()
-        if ($choice -eq '0') { return }
-        if ($choice -ne 'K') { break }
-        $target = Read-WindowsKey
-        if ($null -eq $target) { return }
-        $channel = Get-WindowsKeyChannel $target.Description
-    }
 
     # Installing a key can activate Windows immediately (digital license).
     $activationId = [string]$target.ID
