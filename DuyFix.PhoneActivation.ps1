@@ -1,4 +1,4 @@
-# DUYFIX-PHONE: 2.3.3
+# DUYFIX-PHONE: 2.3.4
 # Windows (Retail/OEM/MAK) and Office phone activation with a licensed key.
 # A user-supplied key is installed only with confirmation. The PC's own firmware
 # OEM key may be installed automatically when it matches the Windows edition.
@@ -587,6 +587,14 @@ function Get-OfficeRecords([string]$Ospp) {
     }
 }
 
+function Get-OfficeKeyStatus([object]$License) {
+    $current = @(Get-OfficeRecords -Ospp $License.Ospp | Where-Object {
+        $_.Sku -eq $License.Sku -and $_.LastFive -eq $License.LastFive
+    })
+    if ($current.Count -eq 0) { return '' }
+    return [string]$current[0].Status
+}
+
 function Invoke-VNextDiag([string]$Path) {
     # Microsoft's read-only diagnostic, in a child process because it is a script file.
     $ErrorActionPreference = 'Continue'
@@ -659,13 +667,20 @@ function Activate-OfficeRetail {
 
     $pending = @($candidates | Where-Object { $_.Status -notmatch '(?i)---LICENSED---' })
 
-    # Office may already be licensed through another channel (KMS, another key or a
-    # Microsoft account) while an old unactivated key is still installed.
+    # Office may already be licensed through another key or a Microsoft account
+    # while an old unactivated key is still installed.
+    $licensed = @($records | Where-Object {
+        $_.Status -match '(?i)---LICENSED---' -and $_.Name -notmatch '(?i)(Visio|Project)'
+    } | Sort-Object Sku, LastFive -Unique)
+    # A KMS license is temporary and does not cover an installed Retail/MAK key,
+    # so it must not hold back the activation of that key.
+    $kms = @($licensed | Where-Object { $_.Description -match '(?i)KMS' })
+    if ($kms.Count -gt 0 -and $pending.Count -gt 0) {
+        Write-Host ('[INFO] Bo qua license KMS tam thoi *****' + $kms[0].LastFive + '; kich hoat key Retail/MAK.')
+        $licensed = @($licensed | Where-Object { $_.Description -notmatch '(?i)KMS' })
+    }
     $activeLicenses = @(
-        $records | Where-Object {
-            $_.Status -match '(?i)---LICENSED---' -and $_.Name -notmatch '(?i)(Visio|Project)'
-        } | Sort-Object Sku, LastFive -Unique |
-            ForEach-Object { '{0} | {1} | *****{2}' -f $_.Name, $_.Description, $_.LastFive }
+        $licensed | ForEach-Object { '{0} | {1} | *****{2}' -f $_.Name, $_.Description, $_.LastFive }
         Get-OfficeAccountLicenses -Scripts $scripts | ForEach-Object { $_ + ' | Tai khoan Microsoft' }
     )
     $patch = $null
@@ -674,7 +689,7 @@ function Activate-OfficeRetail {
             Write-Host ('[OK] Office da kich hoat | ' + $name) -ForegroundColor Green
         }
         if ($pending.Count -eq 0) { return }
-    } elseif ($pending.Count -gt 0) {
+    } elseif ($pending.Count -gt 0 -and $kms.Count -eq 0) {
         $patch = Find-OfficeLicensePatch -Scripts $scripts
         if ($patch) {
             Write-Host '[CHECK] Windows chua ghi nhan license Office nao.' -ForegroundColor Yellow
@@ -741,27 +756,22 @@ function Activate-OfficeRetail {
         $cid = Request-PhoneCID -Iid $iid -Step 3 -Total 4
 
         Write-ActivationStage -Step 4 -Total 4 -Message 'Dang nap CID vao Office'
-        $cidResult = Invoke-Cscript -Path '.\OSPP.VBS' -Arguments @(('/actcid:' + $cid))
-        if ($cidResult -match '(?im)^\s*ERROR CODE:\s*0x(?!00000000)[0-9a-f]{8}') {
-            Write-Host $cidResult.Trim()
-            return
+        # /actcid and /act report on every installed key, so another key (e.g. KMS)
+        # can print an error after this one succeeded. Judge only the chosen key.
+        $output = Invoke-Cscript -Path '.\OSPP.VBS' -Arguments @(('/actcid:' + $cid))
+        $status = Get-OfficeKeyStatus -License $target
+        if ($status -notmatch '(?i)---LICENSED---') {
+            Write-Host '       Chua Licensed sau CID; dang thu /act...'
+            $output += Invoke-Cscript -Path '.\OSPP.VBS' -Arguments @('/act')
+            $status = Get-OfficeKeyStatus -License $target
         }
 
-        Write-Host '       Dang kich hoat va xac minh Office...'
-        $activationResult = Invoke-Cscript -Path '.\OSPP.VBS' -Arguments @('/act')
-        if ($activationResult -match '(?im)^\s*ERROR CODE:\s*0x(?!00000000)[0-9a-f]{8}') {
-            Write-Host $activationResult.Trim()
-            return
-        }
-
-        $current = @(Get-OfficeRecords -Ospp $target.Ospp | Where-Object { $_.Sku -eq $target.Sku })
-        if (@($current | Where-Object { $_.Status -match '(?i)---LICENSED---' }).Count -gt 0) {
+        if ($status -match '(?i)---LICENSED---') {
             Write-Host ('[SUCCESS] Office: Licensed | Key *****' + $target.LastFive) -ForegroundColor Green
         } else {
+            Write-Host $output.Trim()
             Write-Host '[NOT LICENSED] Office chua bao LICENSED.'
-            foreach ($license in $current) {
-                Write-Host ('Office license status: ' + $license.Status)
-            }
+            Write-Host ('Office license status: ' + $status)
         }
     } finally {
         Pop-Location
