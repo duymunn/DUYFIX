@@ -1,3 +1,12 @@
+# DUYFIX v2.3.6 — Office Active không bị license KMS chặn
+
+- Máy có license KMS (tạm thời) và một key Retail/MAK chưa kích hoạt: tool bỏ qua KMS và lấy CID cho key Retail/MAK ngay, không hỏi.
+- Kết quả chỉ xét theo đúng key đã chọn. Lỗi `/actcid` hoặc `/act` của key khác (như KMS) không còn làm tool báo thất bại.
+- `/act` chỉ chạy khi nạp CID xong mà key vẫn chưa Licensed.
+- Vẫn hỏi `Enter / T` khi Office đã có license Retail/MAK/tài khoản Microsoft, hoặc khi phát hiện `sppc.dll` không phải của Microsoft.
+
+---
+
 # DUYFIX v2.3.5 — Windows Active lấy CID ngay
 
 - Bỏ bước thử `/ato` trước khi lấy CID và bỏ câu hỏi `Enter / K / 0` với key OEM. Mọi key Retail, OEM, MAK chạy thẳng tới bước lấy CID.

@@ -1,18 +1,18 @@
-# DUYFIX v2.3.5 — Cloudflare Workers distribution
+# DUYFIX v2.3.6 — Cloudflare Workers distribution
 
 **Endpoint:** https://duyfix.duy-munn.workers.dev
 
-**Worker release:** `v0.8-direct-cid`. GitHub `main` remains the source of the build. The Worker serves Text-module imports and never fetches GitHub at request time.
+**Worker release:** `v0.9-office-kms`. GitHub `main` remains the source of the build. The Worker serves Text-module imports and never fetches GitHub at request time.
 
 ## Endpoints
 
 | Route | Delivered script |
 |---|---|
-| `/w` | `DuyFix.ps1` v2.3.5 (entrypoint; pinned module URLs rewritten to same Worker origin) |
-| `/phone` | `DuyFix.PhoneActivation.ps1` v2.3.3 |
+| `/w` | `DuyFix.ps1` v2.3.6 (entrypoint; pinned module URLs rewritten to same Worker origin) |
+| `/phone` | `DuyFix.PhoneActivation.ps1` v2.3.4 |
 | `/repair` | `DuyFix.Repair.ps1` v2.0 |
 | `/convert` | `DuyFix.OfficeConvert.ps1` v1.1.0 |
-| `/version` | `DUYFIX 2.3.5 \| Cloudflare bundled gateway \| v0.8-direct-cid` |
+| `/version` | `DUYFIX 2.3.6 \| Cloudflare bundled gateway \| v0.9-office-kms` |
 
 ## Cloudflare settings
 
@@ -27,8 +27,8 @@
 
 After GitHub commits are pushed, wait until Cloudflare **Workers & Pages → duyfix → Deployments** shows a successful deployment for the new commit. Refresh the dashboard if it still shows a previous release.
 
-1. Check `/version` — it must contain the exact build marker `v0.8-direct-cid`.
-2. Check `/w` — the first line must be `# DUYFIX-PS1: 2.3.5` and the `/convert` link must point to the same Worker hostname.
+1. Check `/version` — it must contain the exact build marker `v0.9-office-kms`.
+2. Check `/w` — the first line must be `# DUYFIX-PS1: 2.3.6` and the `/convert` link must point to the same Worker hostname.
 3. Check `/convert` — the first line must be `# DUYFIX-OFFICE-CONVERT: 1.1.0`.
 4. Check `/phone` and `/repair` version markers before allowing customer use.
 5. Run read-only mode on an authorized test PC:
